@@ -28,7 +28,9 @@ export function AuthCard({
       <div className="text-center">
         <h1 className="text-xl font-bold">{title}</h1>
         {subtitle && (
-          <p className="mt-1 text-sm text-adey-seed/70">{subtitle}</p>
+          <p className="mt-1 text-balance text-sm text-adey-seed/70">
+            {subtitle}
+          </p>
         )}
       </div>
       <div className="mt-6 grid gap-6">{children}</div>

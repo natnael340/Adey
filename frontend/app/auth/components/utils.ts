@@ -2,7 +2,11 @@ import { isSafePath } from "@/app/components/utils";
 import { ReadonlyURLSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { AxiosError } from "axios";
-import { AuthErrorMessage, ResponseErrorType } from "@/app/types/types";
+import {
+  AuthErrorMessage,
+  GenericResponseType,
+  ResponseErrorType,
+} from "@/app/types/types";
 
 export const get_redirect_url = (
   searchParams: ReadonlyURLSearchParams | null
@@ -39,7 +43,8 @@ const parseErrorMessage = (
   return {
     messages: Object.values(error)
       .flatMap((fieldError) => (Array.isArray(fieldError) ? fieldError : []))
-      .map((e) => e.message),
+      // DRF field messages often start lowercase ("user with this email already exists.")
+      .map((e) => e.message.charAt(0).toUpperCase() + e.message.slice(1)),
   };
 };
 
@@ -48,6 +53,27 @@ export const apiFailure = (e: unknown): AuthErrorMessage => {
   const data = e instanceof AxiosError ? e.response?.data : undefined;
   if (!data || typeof data !== "object") return failure("network");
   return parseErrorMessage(data);
+};
+
+export type AuthResult = AuthErrorMessage & { ok: boolean };
+
+// Auth endpoints reply {error, message}; error: 1 can come with a 200 or a 400.
+// code "rejected" marks the backend saying no, as opposed to field or network errors.
+export const authRequest = async (
+  request: Promise<{ data: GenericResponseType }>,
+): Promise<AuthResult> => {
+  try {
+    const { data } = await request;
+    return {
+      ok: !data.error,
+      messages: [data.message],
+      code: data.error ? "rejected" : undefined,
+    };
+  } catch (e) {
+    const data = e instanceof AxiosError ? e.response?.data : undefined;
+    if (data?.error) return { ok: false, messages: [data.message], code: "rejected" };
+    return { ok: false, ...apiFailure(e) };
+  }
 };
 
 export const loginWithPassword = async (
