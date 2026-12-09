@@ -15,8 +15,16 @@ type ParamType = {
   mood: Mood;
   // false under prefers-reduced-motion: Adey holds a still pose
   animate: boolean;
+  // Height of the ledge at the canvas bottom, in CSS px: the head is cut off at its top edge, the paws grip it
+  ledge: number;
   onReady: () => void;
 };
+
+// The camera in build_mascot.py, looking straight ahead; only its height changes, with the ledge
+const CAMERA = new THREE.Vector3(0, 0.625, 4.77);
+const FOV = 30;
+// Middle of the paws, in the model (y up)
+const PAW = new THREE.Vector3(0, -0.36, 0.705);
 
 const INTRO_SECONDS = 0.9;
 // Stop following a pointer that has been still this long and look around instead
@@ -80,7 +88,20 @@ function Studio() {
   );
 }
 
-function Mascot({ mood, animate, onReady }: ParamType) {
+// Camera height that puts the paws' middle on the ledge's top edge, `ledge` px above the canvas bottom
+function cameraY(ledge: number, height: number) {
+  const halfView = (CAMERA.z - PAW.z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  return PAW.y + halfView - (2 * halfView * ledge) / height;
+}
+
+// Keeps what the camera sees above the screen row `px` up from the canvas bottom: a plane through the camera
+function ledgeClip(camera: THREE.Vector3, px: number, height: number) {
+  const slope = (-1 + (2 * px) / height) * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  const normal = new THREE.Vector3(0, 1, slope).normalize();
+  return new THREE.Plane(normal, -normal.dot(camera));
+}
+
+function Mascot({ mood, animate, ledge, onReady }: ParamType) {
   const gltf = useLoader(GLTFLoader, MODEL, (loader) => loader.setMeshoptDecoder(MeshoptDecoder));
   const pointer = usePointer(animate);
   const invalidate = useThree((s) => s.invalidate);
@@ -92,6 +113,29 @@ function Mascot({ mood, animate, onReady }: ParamType) {
     return list;
   }, [gltf]);
   const tuft = useMemo(() => gltf.scene.getObjectByName("TuftPivot")!, [gltf]);
+  // Pivots on the screen edge and carries the face and hair; the paws stay put
+  const head = useMemo(() => gltf.scene.getObjectByName("Head")!, [gltf]);
+
+  // Everything but the paws hides behind the ledge. Body and paws share a material, so the head gets its own copies.
+  const height = useThree((s) => s.size.height);
+  const camera = useThree((s) => s.camera);
+  const dpr = useThree((s) => s.viewport.dpr);
+  const clip = useMemo(() => new THREE.Plane(), []);
+  useLayoutEffect(() => {
+    head.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.clipped) return;
+      mesh.material = (mesh.material as THREE.Material).clone();
+      (mesh.material as THREE.Material).clippingPlanes = [clip];
+      mesh.userData.clipped = true;
+    });
+  }, [head, clip]);
+  useLayoutEffect(() => {
+    camera.position.y = cameraY(ledge, height);
+    // On a whole pixel row: a cut through the middle of one leaves a row of flickering specks
+    clip.copy(ledgeClip(camera.position, Math.round(ledge * dpr) / dpr, height));
+    invalidate();
+  }, [camera, clip, ledge, height, dpr, invalidate]);
   // Each mesh only has the shape keys that move it
   const setMorph = (name: string, value: number) =>
     meshes.forEach((m) => {
@@ -142,10 +186,11 @@ function Mascot({ mood, animate, onReady }: ParamType) {
     const intro = animate ? clamp((t - k.start) / INTRO_SECONDS, 0, 1) : 1;
     root.current.position.y = -1.4 * (1 - easeOutBack(intro));
 
-    // Breathing, plus a squash-and-stretch wobble after a bounce (negative squish stretches)
+    // Breathing, plus a squash-and-stretch wobble after a bounce (negative squash stretches)
     const sinceBounce = t - k.bounceAt;
     const wobble = sinceBounce >= 0 && sinceBounce < 1.2 ? 0.7 * Math.exp(-sinceBounce * 4) * Math.sin(sinceBounce * 16) : 0;
-    setMorph("squish", animate ? 0.12 * (0.5 + 0.5 * Math.sin(t * 1.6)) + wobble : 0);
+    const squash = animate ? 0.12 * (0.5 + 0.5 * Math.sin(t * 1.6)) + wobble : 0;
+    head.scale.set(1 + 0.07 * squash, 1 - 0.12 * squash, 1 + 0.07 * squash);
 
     // Where to look: the pointer while it moves, otherwise glance around and back at the visitor
     const following = animate && t - pointer.current.at < POINTER_SECONDS;
@@ -175,9 +220,9 @@ function Mascot({ mood, animate, onReady }: ParamType) {
     }
     setMorph("blink", pulse(t - k.blinkAt, 0.16) * (1 - k.happy));
 
-    // The body turns a little toward what it looks at, tilts when thinking or fidgeting
+    // The head turns a little toward what it looks at, tilts when thinking or fidgeting
     const tilt = pulse(fidgeting("tilt", 1.8), 1.8) * 0.15;
-    root.current.rotation.set(k.look.y * 0.08 * intro, k.look.x * 0.22 * intro, -k.look.x * 0.04 + 0.1 * k.think + tilt);
+    head.rotation.set(k.look.y * 0.08 * intro, k.look.x * 0.22 * intro, -k.look.x * 0.04 + 0.1 * k.think + tilt);
 
     // Tuft: a slow sway, faster while thinking or shaking, a flutter when poked
     const shake = Math.max(k.think, fidgeting("tuft", 1.6) >= 0 ? 1 : 0);
@@ -210,24 +255,25 @@ function Mascot({ mood, animate, onReady }: ParamType) {
   );
 }
 
-export default function MascotScene({ mood, animate, onReady }: ParamType) {
+export default function MascotScene({ mood, animate, ledge, onReady }: ParamType) {
   return (
     <Canvas
       frameloop={animate ? "always" : "demand"}
-      dpr={[1, 1.75]}
-      // Matches the camera in build_mascot.py, so the paws sit on the bottom edge like the fallback image.
+      // The screen's own pixel ratio, so the browser never rescales the cut along the ledge; the canvas is tiny
+      dpr={[1, 3]}
       // An explicit rotation stops R3F aiming the camera at the origin.
-      camera={{ fov: 30, position: [0, 0.62, 6.2], rotation: [0, 0, 0] }}
+      camera={{ fov: FOV, position: CAMERA.toArray(), rotation: [0, 0, 0] }}
       gl={{ alpha: true, antialias: true }}
       onCreated={({ gl }) => {
         // Neutral keeps Petal and Seed close to their brand values
         gl.toneMapping = THREE.NeutralToneMapping;
+        gl.localClippingEnabled = true;
       }}
       style={{ position: "absolute", inset: 0 }}
     >
       <Studio />
       <Suspense fallback={null}>
-        <Mascot mood={mood} animate={animate} onReady={onReady} />
+        <Mascot mood={mood} animate={animate} ledge={ledge} onReady={onReady} />
       </Suspense>
     </Canvas>
   );
