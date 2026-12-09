@@ -10,6 +10,9 @@ const adey = {
   meadow: "#F3F6EE",
   mist: "#D5DDCF",
   paper: "#FFFFFF",
+  // Warm off-white for the hero, and a pale Petal for the closing band
+  cream: "#FBFAF4",
+  wheat: "#FDF3D0",
   alert: "#B3261E",
 };
 const petalFill = `linear-gradient(${adey.petal}, ${adey.petal})`;
