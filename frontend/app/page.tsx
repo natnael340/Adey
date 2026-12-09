@@ -9,6 +9,7 @@ import HeroDemo from "./components/landing/HeroDemo";
 import SetupSequence from "./components/landing/SetupSequence";
 import SourceGrid from "./components/landing/SourceGrid";
 import LandingPricing from "./components/landing/LandingPricing";
+import LandingHeader from "./components/landing/LandingHeader";
 import Button, { focusRing } from "./components/brand/Button";
 import Section from "./components/brand/Section";
 
@@ -77,39 +78,7 @@ export default async function Home() {
     // Root is <main>, not <div>: the chat widget prepends a <div> to <body> before hydration.
     // A light page in the Adey Abeba's colours: Petal and Seed lead, Highland is kept for accents
     <main className={cn(brandFonts, "min-h-screen bg-adey-paper font-grotesk text-adey-seed antialiased")}>
-      <header className="sticky top-0 z-40 border-b border-adey-mist bg-adey-paper">
-        <div className={cn(shell, "flex min-h-[4.5rem] flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2")}>
-          <Link href="/" className={cn("rounded-control", focusRing())}>
-            <img src="/brand/adey-lockup-horizontal.svg" alt="Adey" className="h-8 w-auto" />
-          </Link>
-          <nav aria-label="Main" className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <a href="#how" className={cn(navLink, "hidden lg:inline")}>
-              How it works
-            </a>
-            <a href="#sources" className={cn(navLink, "hidden lg:inline")}>
-              Sources
-            </a>
-            <a href="#pricing" className={cn(navLink, "hidden md:inline")}>
-              Pricing
-            </a>
-            <a href="#faq" className={cn(navLink, "hidden lg:inline")}>
-              Questions
-            </a>
-            {session ? (
-              <Link href="/dashboard" className={navLink}>
-                Dashboard
-              </Link>
-            ) : (
-              <Link href="/auth/login" className={navLink}>
-                Sign in
-              </Link>
-            )}
-            <Button href="/auth/signup" className="hidden md:inline-flex">
-              Create your assistant
-            </Button>
-          </nav>
-        </div>
-      </header>
+      <LandingHeader signedIn={Boolean(session)} />
 
       <section aria-label="Adey" className={cn(shell, "overflow-hidden bg-adey-cream")}>
         <HeroDemo>
