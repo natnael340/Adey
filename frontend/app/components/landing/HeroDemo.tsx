@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import ChatBubble from "../brand/ChatBubble";
 import SourceChip from "../brand/SourceChip";
 import { chip } from "../brand/Button";
+import AdeyMascot from "./AdeyMascot";
 
 type Exchange = {
   label: string;
@@ -87,6 +88,8 @@ export default function HeroDemo({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="grid items-center gap-x-16 gap-y-12 pb-16 pt-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-24 lg:pt-24">
+      {/* Fixed to the bottom of the window; it lives here so the demo's phases drive its mood */}
+      <AdeyMascot mood={phase === "thinking" || phase === "answering" ? phase : "idle"} />
       <div>{children}</div>
 
       {/* A chat widget as customers see it */}
