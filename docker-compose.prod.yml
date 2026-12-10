@@ -57,8 +57,6 @@ services:
     stop_grace_period: 120s
     command: celery -A adey worker --loglevel=info
 
-<<<<<<< Updated upstream
-=======
   # own queue so topic clustering never delays chat work; -c 1 keeps topic creation race-free
   analytics_worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
@@ -130,7 +128,6 @@ services:
       aws s3 sync /backups "s3://$$DB_BACKUP_BUCKET/" --exclude "*.tmp" --region "$${DB_BACKUP_REGION:-eu-central-1}";
       sleep 1h & wait $${!}; done'
 
->>>>>>> Stashed changes
   broker:
     image: rabbitmq:3-management
     hostname: rabbit1
