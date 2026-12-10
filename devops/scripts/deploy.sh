@@ -50,14 +50,9 @@ fi
 log "image=$IMAGE_TAG active=$ACTIVE next=$NEXT"
 
 log "pulling images"
-<<<<<<< Updated upstream
-"${COMPOSE[@]}" pull backend_$NEXT worker migrate
-"${COMPOSE[@]}" up -d broker
-=======
 "${COMPOSE[@]}" pull backend_$NEXT worker analytics_worker migrate
 "${COMPOSE[@]}" up -d --wait broker db
 "${COMPOSE[@]}" up -d db_backup db_backup_upload
->>>>>>> Stashed changes
 
 log "running migrations"
 "${COMPOSE[@]}" run --rm migrate
