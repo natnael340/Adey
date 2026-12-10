@@ -1,4 +1,5 @@
 volumes:
+  db_data:
   certbot_conf:
   certbot_www:
 
@@ -56,6 +57,80 @@ services:
     stop_grace_period: 120s
     command: celery -A adey worker --loglevel=info
 
+<<<<<<< Updated upstream
+=======
+  # own queue so topic clustering never delays chat work; -c 1 keeps topic creation race-free
+  analytics_worker:
+    image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
+    container_name: adey_analytics_worker
+    restart: on-failure
+    working_dir: /usr/src/app
+    env_file:
+      - .production.env
+    depends_on:
+      - broker
+    networks:
+      - adey_network
+    stop_grace_period: 120s
+    command: celery -A adey worker -Q analytics -c 1 --loglevel=info
+
+  db:
+    # must match the major version of the database you restore into it
+    image: pgvector/pgvector:pg16
+    container_name: adey_db
+    restart: unless-stopped
+    env_file:
+      - .production.env
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - adey_network
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # nightly dump, keeps 7 days in ./backups on the host; db_backup_upload copies them to S3
+  db_backup:
+    image: pgvector/pgvector:pg16
+    container_name: adey_db_backup
+    restart: unless-stopped
+    env_file:
+      - .production.env
+    depends_on:
+      - db
+    volumes:
+      - ./backups:/backups
+    networks:
+      - adey_network
+    entrypoint: >-
+      /bin/sh -c 'trap exit TERM; while :; do
+      sleep 1h & wait $${!};
+      PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -h db -U "$$POSTGRES_USER" -Fc "$$POSTGRES_DB" > /backups/adey_$$(date +%F).dump.tmp
+      && mv /backups/adey_$$(date +%F).dump.tmp /backups/adey_$$(date +%F).dump;
+      find /backups -name "adey_*.dump*" -mtime +7 -delete;
+      sleep 23h & wait $${!}; done'
+
+  # hourly sync so it never has to line up with the dump; retention is an S3 lifecycle rule on the bucket.
+  # DB_BACKUP_BUCKET must be a private bucket, not the public static/media one
+  db_backup_upload:
+    image: amazon/aws-cli
+    container_name: adey_db_backup_upload
+    restart: unless-stopped
+    env_file:
+      - .production.env
+    volumes:
+      - ./backups:/backups:ro
+    networks:
+      - adey_network
+    entrypoint: >-
+      /bin/sh -c 'trap exit TERM; while :; do
+      aws s3 sync /backups "s3://$$DB_BACKUP_BUCKET/" --exclude "*.tmp" --region "$${DB_BACKUP_REGION:-eu-central-1}";
+      sleep 1h & wait $${!}; done'
+
+>>>>>>> Stashed changes
   broker:
     image: rabbitmq:3-management
     hostname: rabbit1

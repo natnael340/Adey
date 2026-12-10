@@ -46,6 +46,13 @@ CHECKPOINTER_POOL_SIZE = env.int("CHECKPOINTER_POOL_SIZE", 3)
 CELERY_BROKER_URL = env.str("CELERY_BROKER_URL", "")
 
 AGENT_TOOL_PATH = "adey_apps.rag.tools"
+RAG_CHAT_MODEL = env.str("RAG_CHAT_MODEL", "gpt-4o-mini")
+RAG_ANSWER_MODEL = env.str("RAG_ANSWER_MODEL", "gpt-4o")
+AGENT_PASSES = {
+    "rag": "adey_apps.rag.rag_pass.RagPass",
+    "agent": "adey_apps.rag.passes.LegacyAgentPass",
+}
+AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "agent")
 
 # Application definition
 
@@ -252,12 +259,6 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 # Stripe Api keys
 STRIPE_SECRET_TEST_KEY = env.str("STRIPE_SECRET_TEST_KEY")
 
-
-# Paypal
-PAYPAL_CLIENT_ID=env.str("PAYPAL_CLIENT_ID")
-PAYPAL_CLIENT_SECRET=env.str("PAYPAL_CLIENT_SECRET")
-PAYPAL_ACCESS_TOKEN=env.str("PAYPAL_ACCESS_TOKEN")
-PAYPAL_SELLER_ID=env.str("PAYPAL_SELLER_ID")
 
 
 # Email Configuration
