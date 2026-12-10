@@ -16,7 +16,7 @@ export default function Section({
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="space-y-12 py-24 lg:space-y-16 lg:py-32"
+      className="space-y-10 py-16 sm:space-y-12 sm:py-24 lg:space-y-16 lg:py-32"
     >
       <div className="reveal max-w-[40rem] space-y-4">
         <h2

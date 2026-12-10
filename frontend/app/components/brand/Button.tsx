@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-type Variant = "primary" | "secondary" | "link";
+type Variant = "primary" | "secondary" | "dark" | "link";
 
 type BaseProps = {
   variant?: Variant;
@@ -20,6 +20,8 @@ const variants: Record<Variant, string> = {
     "inline-flex items-center justify-center rounded-control bg-adey-petal px-5 py-3 text-base font-bold text-adey-seed hover:bg-[#E5B41F]",
   secondary:
     "inline-flex items-center justify-center rounded-control border-[1.5px] border-current px-5 py-3 text-base font-bold text-adey-seed hover:bg-adey-seed/5",
+  // For bands already filled with Petal, where a Petal button would disappear
+  dark: "inline-flex items-center justify-center rounded-control bg-adey-seed px-5 py-3 text-base font-bold text-adey-paper hover:bg-[#2A1A0E]",
   link: "font-medium text-adey-highland underline decoration-1 underline-offset-[3px] hover:decoration-2",
 };
 
