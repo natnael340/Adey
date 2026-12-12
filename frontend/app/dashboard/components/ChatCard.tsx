@@ -34,14 +34,22 @@ const ChatCard = ({
 
       <div className="flex items-start gap-4 mb-4">
         <div className="relative shrink-0">
-          <Image
-            src={image}
-            width={56}
-            height={56}
-            className="rounded-xl h-14 w-14 object-cover ring-2 ring-slate-100"
-            alt={`${name} avatar`}
-            quality={100}
-          />
+          {image ? (
+            <Image
+              src={image}
+              width={56}
+              height={56}
+              className="rounded-xl h-14 w-14 object-cover ring-2 ring-slate-100"
+              alt={`${name} avatar`}
+              quality={100}
+            />
+          ) : (
+            <div className="h-14 w-14 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 flex items-center justify-center">
+              <span className="text-xl font-semibold text-slate-400">
+                {name?.charAt(0)?.toUpperCase() || "B"}
+              </span>
+            </div>
+          )}
           <div className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-emerald-500 border-2 border-white" />
         </div>
         <div className="min-w-0 flex-1 pr-8">
