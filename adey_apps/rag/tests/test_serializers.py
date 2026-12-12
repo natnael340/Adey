@@ -62,6 +62,16 @@ def test_chat_create_serializer_create_chat_instance_for_correct_data(rf, user):
     assert all(character.name in CHAT_DATA["assistant_characters"] for character in instance.assistant_characters.all())
     
 
+@pytest.mark.parametrize("picture", [{"assistant_picture_data": ""}, {}])
+def test_chat_create_serializer_allows_missing_picture(rf, user, picture):
+    request = rf.get("/")
+    request.user = user
+    data = {k: v for k, v in CHAT_DATA.items() if k != "assistant_picture_data"} | picture
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert serializer.is_valid(), serializer.errors
+    assert not serializer.save().assistant_picture
+
+
 def test_resource_serializer_has_correct_fields():
     assert set(ResourceSerializer.Meta.fields) == set(RESOURCE_SERIALIZER_FIELDS), (
         "Serializer fields should match expected fields"
