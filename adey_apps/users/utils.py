@@ -57,7 +57,7 @@ def send_act_email(to_email: str, url: str) -> None:
     send_mail(
         email_subject,
         plain_message,
-        settings.EMAIL_HOST_USER,
+        settings.DEFAULT_FROM_EMAIL,
         [
             to_email,
         ],
@@ -78,7 +78,7 @@ def send_pwd_email(to_email: str, url: str) -> None:
     send_mail(
         email_subject,
         plain_message,
-        settings.EMAIL_HOST_USER,
+        settings.DEFAULT_FROM_EMAIL,
         [
             to_email,
         ],
