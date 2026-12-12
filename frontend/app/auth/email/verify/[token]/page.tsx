@@ -58,7 +58,6 @@ const Page = async ({ params: { token } }: PropType) => {
               </AlertTitle>
               <AlertDescription>
                 {data.message}
-                <span>test</span>
               </AlertDescription>
             </Alert>
           </div>
