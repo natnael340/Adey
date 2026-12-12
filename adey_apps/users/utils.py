@@ -1,5 +1,6 @@
 import base64
 import urllib.parse
+from datetime import timedelta
 
 import hashlib
 from Crypto import Random
@@ -8,7 +9,8 @@ from Crypto.Cipher import AES
 from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
-from django.utils.html import strip_tags
+from django.utils import timezone
+from django.utils.timesince import timeuntil
 from django.contrib.sites.shortcuts import get_current_site
 from django.urls import reverse
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
@@ -43,16 +45,24 @@ class AESCipher(object):
         return s[:-ord(s[len(s)-1:])]
 
 
+def link_lifetime() -> str:
+    # both links come from PasswordResetTokenGenerator, so PASSWORD_RESET_TIMEOUT bounds them
+    now = timezone.now()
+    return timeuntil(now + timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT), now)
+
+
 def send_act_email(to_email: str, url: str) -> None:
     context = {
         "email_verification_url": url,
-        "btn_txt": "Verify Email",
-        "title": "Please Verify your email address"
+        "title": "Verify your email",
+        "body": "Confirm this is your address to finish setting up your Adey account.",
+        "btn_txt": "Verify email",
+        "expiry": link_lifetime(),
     }
 
     email_subject = "Verify Email"
     email_body = render_to_string("email_template.html", context)
-    plain_message = strip_tags(email_body)
+    plain_message = render_to_string("email_template.txt", context)
     
     send_mail(
         email_subject,
@@ -68,13 +78,15 @@ def send_act_email(to_email: str, url: str) -> None:
 def send_pwd_email(to_email: str, url: str) -> None:
     context = {
         "email_verification_url": url,
-        "btn_txt": "Reset Password",
-        "title": "Please click this button to reset your password."
+        "title": "Reset your password",
+        "body": "We got a request to reset the password for your Adey account. Choose a new one below.",
+        "btn_txt": "Reset password",
+        "expiry": link_lifetime(),
     }
 
     email_subject = "Reset Password"
     email_body = render_to_string("email_template.html", context)
-    plain_message = strip_tags(email_body)
+    plain_message = render_to_string("email_template.txt", context)
     send_mail(
         email_subject,
         plain_message,
