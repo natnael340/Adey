@@ -91,5 +91,11 @@ with sync_playwright() as p:
     assert any("/api/auth/signin/google" in u for u in requests), requests
     assert not any("/callback/credentials" in u for u in requests), "Google must not submit the password form"
 
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(f"{BASE}/auth/login?error=OAuthCallback", wait_until="networkidle")
+    got = page.inner_text(ALERT)
+    assert got.strip() == "Google sign-in didn't work. Try again, or sign in with your email.", got
+    shot(page, "err-oauth")
+
     browser.close()
     print("login check passed")

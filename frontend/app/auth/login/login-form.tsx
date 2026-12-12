@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   get_redirect_url,
   loginWithPassword,
+  oauthError,
 } from "@/app/auth/components/utils";
 import {
   AuthCard,
@@ -27,7 +28,9 @@ export function LoginForm() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<AuthErrorMessage | null>(null);
+  const [error, setError] = useState<AuthErrorMessage | null>(() =>
+    oauthError(searchParams)
+  );
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

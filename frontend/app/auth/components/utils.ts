@@ -26,7 +26,14 @@ const friendlyText: Record<string, string> = {
     "That email and password don't match an account. Check them and try again.",
   unverified_account: "Verify your email before signing in.",
   network: "Can't reach Adey right now. Try again in a moment.",
+  oauth: "Google sign-in didn't work. Try again, or sign in with your email.",
 };
+
+// NextAuth sends OAuth failures back as ?error=<code> on the sign-in page
+export const oauthError = (
+  searchParams: ReadonlyURLSearchParams | null
+): AuthErrorMessage | null =>
+  searchParams?.get("error") ? failure("oauth") : null;
 
 const failure = (code: string, message = ""): AuthErrorMessage => ({
   messages: [friendlyText[code] ?? message],
