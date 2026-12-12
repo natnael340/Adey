@@ -70,7 +70,7 @@ class ChatSerializer(serializers.ModelSerializer):
 
 
 class ChatCreateSerializer(serializers.ModelSerializer):
-    assistant_picture_data = serializers.CharField(write_only=True)
+    assistant_picture_data = serializers.CharField(write_only=True, required=False, allow_blank=True)
     assistant_characters = ManyToManyListField(child=serializers.CharField(), bf_name="name")
 
     class Meta:
