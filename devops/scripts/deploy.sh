@@ -50,8 +50,9 @@ fi
 log "image=$IMAGE_TAG active=$ACTIVE next=$NEXT"
 
 log "pulling images"
-"${COMPOSE[@]}" pull backend_$NEXT worker migrate
-"${COMPOSE[@]}" up -d broker
+"${COMPOSE[@]}" pull backend_$NEXT worker analytics_worker migrate
+"${COMPOSE[@]}" up -d --wait broker db
+"${COMPOSE[@]}" up -d db_backup db_backup_upload
 
 log "running migrations"
 "${COMPOSE[@]}" run --rm migrate
