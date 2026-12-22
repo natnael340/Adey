@@ -97,7 +97,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./devops/docker/python/Dockerfile
+          file: ./devops/docker/python/production/Dockerfile
           push: true
           tags: |
             ghcr.io/natnael340/adey:${{ github.sha }}
