@@ -5,7 +5,7 @@ import Image from "next/image";
 import { RegisterFormType } from "@/app/types/types";
 import { api } from "@/app/components/Api";
 import { AxiosError } from "axios";
-import { navigate } from "@/app/components/handlers";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 
@@ -16,6 +16,7 @@ type RegisterFormError = {
 };
 
 const signup = () => {
+  const router = useRouter();
   const [registerForm, setRegisterForm] = useState<RegisterFormType>({
     email: "",
     password: "",
@@ -75,7 +76,7 @@ const signup = () => {
           email: registerForm.email,
           password: registerForm.password,
         });
-        navigate("/auth/login");
+        router.push("/auth/login?verify=sent");
         return;
       } catch (error) {
         if (error instanceof AxiosError) {

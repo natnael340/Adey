@@ -23,3 +23,11 @@ media/*
 *.dump
 
 plan/
+# local-only secrets (certificates, keys); never commit
+.secrets/
+*.pem
+*.key
+
+.claude
+.agents
+skills-lock.json

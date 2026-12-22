@@ -8,8 +8,6 @@ from adey_apps.users.views import (
     GoogleLogin, 
     PlanViewSet, 
     SubscriptionApiView, 
-    Subscribe,
-    VerifySubscription,
     EmailVerificationRequestView,
     EmailVerificationView,
     PasswordResetView,
@@ -32,8 +30,6 @@ urlpatterns = [
     path("user/me", UserViewSet.as_view({'get': 'retrieve', 'patch': 'partial_update', 'delete': 'destroy'}), name="user_detail"),
     path("user/me/password", UserViewSet.as_view({'post': 'change_password'}), name="user_change_password"),
     path("user/subscription", SubscriptionApiView.as_view(), name="user_subscription"),
-    path("user/subscribe/<uuid:identifier>", Subscribe.as_view(), name="subscribe"),
-    path("user/subscription/check/<str:checkout_id>", VerifySubscription.as_view(), name="verify_sub"),
 ]
 
 router.register("plans", PlanViewSet, "plans")

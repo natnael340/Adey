@@ -2,6 +2,21 @@ import type { Config } from "tailwindcss";
 const { fontFamily } = require("tailwindcss/defaultTheme");
 import colors from "tailwindcss/colors";
 
+// Adey brand palette, drawn from the Adey Abeba flower
+const adey = {
+  petal: "#F2C230",
+  seed: "#3A2614",
+  highland: "#1E4D3A",
+  meadow: "#F3F6EE",
+  mist: "#D5DDCF",
+  paper: "#FFFFFF",
+  // Warm off-white for the hero, and a pale Petal for the closing band
+  cream: "#FBFAF4",
+  wheat: "#FDF3D0",
+  alert: "#B3261E",
+};
+const petalFill = `linear-gradient(${adey.petal}, ${adey.petal})`;
+
 const config = {
   darkMode: ["class"],
   content: [
@@ -24,6 +39,7 @@ const config = {
     },
     extend: {
       colors: {
+        adey,
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -133,6 +149,9 @@ const config = {
         "tremor-small": "0.375rem",
         "tremor-default": "0.5rem",
         "tremor-full": "9999px",
+        control: "4px",
+        bubble: "14px",
+        sheet: "2px",
       },
       keyframes: {
         "accordion-down": {
@@ -151,13 +170,42 @@ const config = {
             height: "0",
           },
         },
+        // Flat Petal at rest; only the sweep paints it as a growing image
+        "highlight-sweep": {
+          from: {
+            backgroundColor: "transparent",
+            backgroundImage: petalFill,
+            backgroundSize: "0% 100%",
+          },
+          to: {
+            backgroundColor: "transparent",
+            backgroundImage: petalFill,
+            backgroundSize: "100% 100%",
+          },
+        },
+        "bubble-in": {
+          from: { opacity: "0", transform: "translateY(6px)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        // Leaves upward, the way a chat scrolls, so the next question can rise in below
+        "bubble-out": {
+          from: { opacity: "1", transform: "none" },
+          to: { opacity: "0", transform: "translateY(-6px)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "highlight-sweep": "highlight-sweep 600ms ease-out both",
+        "bubble-in": "bubble-in 200ms ease-out both",
+        "bubble-out": "bubble-out 180ms ease-in both",
       },
       fontFamily: {
         sans: ["var(--font-sans)", ...fontFamily.sans],
+        // Fallbacks live inside var() so components outside a brandFonts ancestor
+        // get a neutral stack instead of inheriting the body font
+        grotesk: [`var(--font-grotesk, ${fontFamily.sans.join(", ")})`],
+        document: [`var(--font-document, ${fontFamily.serif.join(", ")})`],
       },
       boxShadow: {
         "tremor-input": "0 1px 2px 0 rgb(0 0 0 / 0.05)",

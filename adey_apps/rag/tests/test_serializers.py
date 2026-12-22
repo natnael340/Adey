@@ -62,6 +62,16 @@ def test_chat_create_serializer_create_chat_instance_for_correct_data(rf, user):
     assert all(character.name in CHAT_DATA["assistant_characters"] for character in instance.assistant_characters.all())
     
 
+@pytest.mark.parametrize("picture", [{"assistant_picture_data": ""}, {}])
+def test_chat_create_serializer_allows_missing_picture(rf, user, picture):
+    request = rf.get("/")
+    request.user = user
+    data = {k: v for k, v in CHAT_DATA.items() if k != "assistant_picture_data"} | picture
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert serializer.is_valid(), serializer.errors
+    assert not serializer.save().assistant_picture
+
+
 def test_resource_serializer_has_correct_fields():
     assert set(ResourceSerializer.Meta.fields) == set(RESOURCE_SERIALIZER_FIELDS), (
         "Serializer fields should match expected fields"
@@ -142,12 +152,14 @@ def test_resource_serializer_raise_error_for_invalid_document_type(setup_resourc
 def test_resource_serializer_create_instance_correctly(rf, chat_factory, user_with_password, setup_resource_serializer_data):
     chat = chat_factory(user=user_with_password, status='prepared')
 
-    request = rf.post('/', setup_resource_serializer_data, format='multipart')
+    # Building a multipart body from the data would consume the uploaded file;
+    # the serializer only needs request.chat.
+    request = rf.post('/')
     request.chat = chat
 
     serializer = ResourceSerializer(data=setup_resource_serializer_data, context={'request': request})
     
-    assert serializer.is_valid()
+    assert serializer.is_valid(), serializer.errors
     resource = serializer.save()
     
     assert resource.name == RESOURCE_SERIALIZER_DATA['name']
@@ -157,3 +169,37 @@ def test_resource_serializer_create_instance_correctly(rf, chat_factory, user_wi
 
     chat.refresh_from_db()
     assert chat.status == 'ready'
+
+@pytest.mark.parametrize("name, content, expected", [
+    ("faq.md", b"# FAQ\nShipping takes 3 days.", Resource.DocumentTypeChoices.MD),
+    ("prices.csv", b"plan,price\nGold,450\nSilver,300\n", Resource.DocumentTypeChoices.CSV),
+    ("hours.json", b'{"open": "9:00", "close": "17:00"}', Resource.DocumentTypeChoices.JSON),
+    ("page.HTML", b"<html><body><h1>About</h1><p>We fix phones.</p></body></html>", Resource.DocumentTypeChoices.HTML),
+    ("notes.txt", b"Plain notes.", Resource.DocumentTypeChoices.TXT),
+])
+def test_resource_serializer_sets_document_type_from_extension(name, content, expected, setup_resource_serializer_data):
+    data = {**setup_resource_serializer_data, "document": SimpleUploadedFile(name, content)}
+    data.pop("document_type")
+
+    serializer = ResourceSerializer(data=data)
+
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["document_type"] == expected
+
+
+def test_resource_serializer_rejects_binary_renamed_to_text_extension(setup_resource_serializer_data):
+    data = {**setup_resource_serializer_data, "document": SimpleUploadedFile("evil.md", b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")}
+
+    serializer = ResourceSerializer(data=data)
+
+    assert not serializer.is_valid()
+    assert "does not match its .md extension" in str(serializer.errors["document"])
+
+
+def test_resource_serializer_rejects_invalid_json(setup_resource_serializer_data):
+    data = {**setup_resource_serializer_data, "document": SimpleUploadedFile("bad.json", b'{"open": ')}
+
+    serializer = ResourceSerializer(data=data)
+
+    assert not serializer.is_valid()
+    assert "Invalid JSON file." in str(serializer.errors["document"])

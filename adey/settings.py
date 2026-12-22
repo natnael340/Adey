@@ -39,9 +39,20 @@ ALLOWED_HOSTS = [env.str("ALLOWED_HOSTS", "*")]
 
 OPENAI_API_KEY = env.str("OPENAI_API_KEY", "")
 PG_VECTOR_DB_URL = env.str("PG_VECTOR_DB_URL", "")
+# Per-process pool sizes; keep (backend + celery processes) * total under the DB connection limit.
+PG_VECTOR_POOL_SIZE = env.int("PG_VECTOR_POOL_SIZE", 3)
+PG_VECTOR_POOL_MAX_OVERFLOW = env.int("PG_VECTOR_POOL_MAX_OVERFLOW", 2)
+CHECKPOINTER_POOL_SIZE = env.int("CHECKPOINTER_POOL_SIZE", 3)
 CELERY_BROKER_URL = env.str("CELERY_BROKER_URL", "")
 
 AGENT_TOOL_PATH = "adey_apps.rag.tools"
+RAG_CHAT_MODEL = env.str("RAG_CHAT_MODEL", "gpt-4o-mini")
+RAG_ANSWER_MODEL = env.str("RAG_ANSWER_MODEL", "gpt-4o")
+AGENT_PASSES = {
+    "rag": "adey_apps.rag.rag_pass.RagPass",
+    "agent": "adey_apps.rag.passes.LegacyAgentPass",
+}
+AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "agent")
 
 # Application definition
 
@@ -93,6 +104,9 @@ SOCIALACCOUNT_PROVIDERS = {
 }
 
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=list)
+
+# TLS terminates at nginx, which sets X-Forwarded-Proto
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # ASGI
 ASGI_APPLICATION = "adey.asgi.application"
@@ -246,20 +260,15 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 STRIPE_SECRET_TEST_KEY = env.str("STRIPE_SECRET_TEST_KEY")
 
 
-# Paypal
-PAYPAL_CLIENT_ID=env.str("PAYPAL_CLIENT_ID")
-PAYPAL_CLIENT_SECRET=env.str("PAYPAL_CLIENT_SECRET")
-PAYPAL_ACCESS_TOKEN=env.str("PAYPAL_ACCESS_TOKEN")
-PAYPAL_SELLER_ID=env.str("PAYPAL_SELLER_ID")
-
 
 # Email Configuration
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_USE_TLS = True
-EMAIL_HOST = "smtp.gmail.com"
-EMAIL_PORT = "587"
-EMAIL_HOST_USER = env.str("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = env.str("EMAIL_HOST_PASSWORD", "")
+EMAIL_HOST = "smtp.resend.com"
+EMAIL_PORT = 587
+EMAIL_HOST_USER = "resend"
+EMAIL_HOST_PASSWORD = env.str("RESEND_API_KEY", "")
+DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", "Adey <no-reply@getadey.com>")
 
 
 # Logging
@@ -305,7 +314,7 @@ AWS_STORAGE_BUCKET_NAME = env.str("AWS_STORAGE_BUCKET_NAME")
 AWS_S3_REGION_NAME = env.str("AWS_S3_REGION_NAME", "us-east-2")
 
 DEFAULT_FILE_STORAGE = env.str("DEFAULT_FILE_STORAGE", "django.core.files.storage.FileSystemStorage")
-STATICFILES_STORAGE = env.str("STATICFILES_STORAGE", "django.core.files.storage.FileSystemStorage")
+STATICFILES_STORAGE = env.str("STATICFILES_STORAGE", "django.contrib.staticfiles.storage.StaticFilesStorage")
 
 STATICFILES_LOCATION = "static/" 
 MEDIAFILES_LOCATION = "media/"

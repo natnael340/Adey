@@ -4,16 +4,9 @@ import os
 from django.utils import timezone
 from django.http import Http404
 from django.conf import settings
-from django.utils.encoding import force_str
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.db.models import Max
-
-from langchain_community.vectorstores import PGVector
-from langchain_community.document_loaders import PyPDFLoader, TextLoader
-from langchain_community.embeddings import OpenAIEmbeddings
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-
 
 from rest_framework.viewsets import ModelViewSet, GenericViewSet, ReadOnlyModelViewSet
 from rest_framework.views import APIView
@@ -25,7 +18,6 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from django_filters import rest_framework as filters
-from adey_apps.rag.utils import URLTextLoader, URLPdfLoader
 
 from celery.result import AsyncResult
 from celery_progress.backend import Progress
@@ -45,6 +37,8 @@ from adey_apps.rag.serializers import (
     HumanHandOffSerializer,
 )
 from adey_apps.rag.mixins import ChatMixin
+from adey_apps.rag.db import delete_chat_chunks, delete_vector_collection
+from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import (
     Chat, 
     Resource, 
@@ -193,30 +187,7 @@ class ChatBotBuildApiView(ChatMixin, APIView):
 
     def get(self, request, *args, **kwargs):
         try:
-            resources = request.chat.resource_set.all()
-            documents = []
-           
-            for resource in resources:    
-                if resource.document_type == Resource.DocumentTypeChoices.PDF:
-                    if settings.ENVIRONMENT == "production":
-                        loader = URLPdfLoader(resource.document.url)
-                    else:
-                        loader = PyPDFLoader(resource.document.path)
-                else:
-                    if settings.ENVIRONMENT == "production":
-                        loader = URLTextLoader(resource.document.url)
-                    else:
-                        loader = TextLoader(resource.document.path)
-                documents.extend(loader.load())
-            text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
-            chunks = text_splitter.split_documents(documents)
-            embedding = OpenAIEmbeddings()
-            PGVector.from_documents(
-                embedding=embedding,
-                documents=chunks,
-                collection_name=force_str(request.chat.identifier),
-                connection_string=settings.PG_VECTOR_DB_URL,
-            )
+            index_chat(request.chat)
             request.chat.status = "finished"
             request.chat.save()
         except Chat.DoesNotExist:
@@ -281,11 +252,8 @@ class ChatToolsAddAPIView(ChatMixin, APIView):
             # Avoid bulk_delete to ensure post_delete signals are sent
             for resource in Resource.objects.filter(chat=chat):
                 resource.delete()
-            PGVector(
-                collection_name=force_str(chat.identifier),
-                connection_string=settings.PG_VECTOR_DB_URL,
-                embedding_function=OpenAIEmbeddings()
-            ).delete_collection()
+            delete_vector_collection(chat.identifier)
+            delete_chat_chunks(str(chat.identifier))
         
         return Response({"success": True, "message": "Tool removed successfully."}, status=status.HTTP_200_OK)
 

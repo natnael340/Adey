@@ -2,7 +2,7 @@ from uuid import uuid4
 from channels.generic.websocket import JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
 from django.conf import settings
-from adey_apps.rag.agent_v2 import Agent
+from adey_apps.rag.passes import answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices, HumanHandOff
 from adey_apps.adey_commons.permissions import has_chat_request_permission
 from adey_apps.rag.utils import key_value_to_dict
@@ -42,12 +42,10 @@ class ChatConsumer(JsonWebsocketConsumer):
             if not self.check_permission(headers, chat):
                 raise DenyConnection("Origin denied.")
             
-            self.humanhandoff = HumanHandOff.objects.filter(session_id=self.session_id, is_active=True, ).exists()
+            self.humanhandoff = HumanHandOff.objects.filter(session_id=self.session_id, is_handoff=True, ).exists()
             self.chat = chat
             initial_message_exists = Message.objects.filter(chat=chat, session_id=self.session_id).exists()
-            if not self.humanhandoff:
-                self.agent = Agent(chat)
-                
+
             if not initial_message_exists and self.session_id:
                 self.accept()
                 Message.objects.create(
@@ -100,10 +98,11 @@ class ChatConsumer(JsonWebsocketConsumer):
                 "message": "Request quota limit reached!"
                })
                self.close()
+               return
 
             
             try:
-                res = self.agent.query(content["message"], session_id=self.session_id)
+                result = answer(self.chat, self.session_id, content["message"])
             except Exception as e:
                 logger.error(e.__str__())
                 self.send_json({
@@ -120,14 +119,15 @@ class ChatConsumer(JsonWebsocketConsumer):
                 Message.objects.create(
                     chat=self.chat, 
                     session_id=self.session_id, 
-                    message=res,
+                    message=result.answer,
                     message_type=MessageTypeChoices.AI,
                 )
 
                 self.send_json({
                     "type": "message",
                     "message_type": MessageTypeChoices.AI,
-                    "message": res,
+                    "message": result.answer,
+                    "sources": result.sources,
                 })
         elif content["type"] == "instruction":
             if content["action"] == "message_seen":

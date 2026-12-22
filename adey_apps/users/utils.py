@@ -1,7 +1,6 @@
 import base64
-import json
-import requests
 import urllib.parse
+from datetime import timedelta
 
 import hashlib
 from Crypto import Random
@@ -10,65 +9,14 @@ from Crypto.Cipher import AES
 from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
-from django.utils.html import strip_tags
+from django.utils import timezone
+from django.utils.timesince import timeuntil
 from django.contrib.sites.shortcuts import get_current_site
 from django.urls import reverse
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 
-from adey_apps.users.models import Plan
 from adey_apps.users.tokens import account_activation_token
 
-
-
-def getAuthAssertionValue(clientID, payerID):
-    header = {
-        "alg": "none",
-    }
-    encoded_header = base64.urlsafe_b64encode(json.dumps(header).encode("utf-8"))
-    payload = {
-        "iss": clientID,
-        "payer_id": payerID
-    }
-    encoded_payload = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8"))
-
-    return f"{encoded_header.decode('utf-8')}.{encoded_payload.decode('utf-8')}"
-    
-
-def generate_access_token(clientId, clientSecret):
-    auth = base64.b64encode(f"{clientId}:{clientSecret}".encode('utf-8'))
-
-    response = requests.post("https://api-m.sandbox.paypal.com/v1/oauth2/token", data="grant_type=client_credentials", headers={
-        "Authorization": f"Basic {auth.decode('utf-8')}"
-    })
-    response = response.json()
-
-    return response.get("access_token", None)
-
-def create_subscription(token, plan: Plan):
-    response = requests.post("https://api-m.sandbox.paypal.com/v1/billing/subscriptions", json={
-        "plan_id": plan.paypal_price_id,
-        "application_context": {
-            "user_action": "SUBSCRIBE_NOW",
-      }
-    }, headers={
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-        "Prefer": "return=representation",
-    })
-
-    return [response.json(), response.status_code]
-
-
-def get_subscription(token: str, id):
-   
-    response = requests.get(f"https://api-m.sandbox.paypal.com/v1/billing/subscriptions/{id}", 
-        headers={
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    })
-    data = response.json()
-    return [data, response.status_code]
 
 
 class AESCipher(object):
@@ -97,21 +45,29 @@ class AESCipher(object):
         return s[:-ord(s[len(s)-1:])]
 
 
+def link_lifetime() -> str:
+    # both links come from PasswordResetTokenGenerator, so PASSWORD_RESET_TIMEOUT bounds them
+    now = timezone.now()
+    return timeuntil(now + timedelta(seconds=settings.PASSWORD_RESET_TIMEOUT), now)
+
+
 def send_act_email(to_email: str, url: str) -> None:
     context = {
         "email_verification_url": url,
-        "btn_txt": "Verify Email",
-        "title": "Please Verify your email address"
+        "title": "Verify your email",
+        "body": "Confirm this is your address to finish setting up your Adey account.",
+        "btn_txt": "Verify email",
+        "expiry": link_lifetime(),
     }
 
     email_subject = "Verify Email"
     email_body = render_to_string("email_template.html", context)
-    plain_message = strip_tags(email_body)
+    plain_message = render_to_string("email_template.txt", context)
     
     send_mail(
         email_subject,
         plain_message,
-        settings.EMAIL_HOST_USER,
+        settings.DEFAULT_FROM_EMAIL,
         [
             to_email,
         ],
@@ -122,17 +78,19 @@ def send_act_email(to_email: str, url: str) -> None:
 def send_pwd_email(to_email: str, url: str) -> None:
     context = {
         "email_verification_url": url,
-        "btn_txt": "Reset Password",
-        "title": "Please click this button to reset your password."
+        "title": "Reset your password",
+        "body": "We got a request to reset the password for your Adey account. Choose a new one below.",
+        "btn_txt": "Reset password",
+        "expiry": link_lifetime(),
     }
 
     email_subject = "Reset Password"
     email_body = render_to_string("email_template.html", context)
-    plain_message = strip_tags(email_body)
+    plain_message = render_to_string("email_template.txt", context)
     send_mail(
         email_subject,
         plain_message,
-        settings.EMAIL_HOST_USER,
+        settings.DEFAULT_FROM_EMAIL,
         [
             to_email,
         ],
