@@ -15,6 +15,7 @@ function RoleBadge({ role }: { role: string }) {
     AI: "bg-emerald-100 text-emerald-700",
     SYSTEM: "bg-slate-100 text-slate-600",
     HUMAN: "bg-blue-100 text-blue-700",
+    AGENT: "bg-violet-100 text-violet-700",
   }[role] || "bg-slate-100 text-slate-600";
 
   return (
