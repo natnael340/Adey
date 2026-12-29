@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 
@@ -8,6 +9,9 @@ from adey_apps.rag.models import Chat, HumanHandOff, Message, MessageTypeChoices
 from adey_apps.rag.serializers import SessionMessageSerializer
 
 logger = logging.getLogger(__name__)
+
+CHANNEL_TIMEOUT = 2
+_pending: set[asyncio.Task] = set()  # asyncio only keeps weak references to running tasks
 
 
 def is_handed_off(chat: Chat, session_id: str) -> bool:
@@ -56,8 +60,25 @@ def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) 
 
 
 def _push(group: str, frame: dict) -> None:
+    async_to_sync(channel_call)("group_send", group, {"type": "conversation.message", "frame": frame})
+
+
+async def channel_call(method: str, *args) -> bool:
+    """
+    Calls the channel layer without letting an unreachable broker block a chat. Returns False if it did not finish.
+
+    channels-rabbitmq waits for the broker instead of raising. A late call is left running, not cancelled:
+    cancelling it breaks the layer for the rest of the process.
+    """
     try:
-        async_to_sync(get_channel_layer().group_send)(group, {"type": "conversation.message", "frame": frame})
+        task = asyncio.ensure_future(getattr(get_channel_layer(), method)(*args))
+        _pending.add(task)
+        task.add_done_callback(_pending.discard)
+        done, _ = await asyncio.wait({task}, timeout=CHANNEL_TIMEOUT)
+        if done:
+            task.result()
+            return True
+        logger.error("channel layer did not finish %s in %ss", method, CHANNEL_TIMEOUT)
     except Exception:
-        # the message is already saved and shows on the next load; failing here would make the agent send it twice
-        logger.exception("could not push to %s", group)
+        logger.exception("channel layer failed on %s", method)
+    return False

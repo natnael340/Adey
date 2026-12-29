@@ -50,11 +50,15 @@ export default function useAgentSocket(selected: ConversationRef | null) {
     setConversation((prev) => (prev.key === key ? { ...prev, isHandoff } : prev));
 
   // Every send passes keep=false: a queued message would go out before the login and get the socket closed.
-  const { sendJsonMessage } = useWebSocket(
+  const { sendJsonMessage, getWebSocket } = useWebSocket(
     `${process.env.NEXT_PUBLIC_BACKEND_WS_PROTOCOL}://${process.env.NEXT_PUBLIC_BACKEND_DOMAIN}/rag/agent/`,
     {
-      onOpen: async () =>
-        sendJsonMessage({ type: "login", token: await freshToken() }, false),
+      onOpen: async () => {
+        const token = await freshToken();
+        // no token can be a brief hiccup, so close and let the reconnect try again
+        if (token) sendJsonMessage({ type: "login", token }, false);
+        else getWebSocket()?.close();
+      },
       onClose: (event) =>
         setStatus(event.code === LOGIN_FAILED ? "loggedOut" : "reconnecting"),
       shouldReconnect: (event) => event.code !== LOGIN_FAILED,

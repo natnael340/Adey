@@ -1,6 +1,8 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from asgiref.sync import async_to_sync
+from channels.consumer import SyncConsumer
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer, JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
@@ -9,7 +11,7 @@ from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from adey_apps.rag.passes import answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
-from adey_apps.rag.handoff import agent_group, conversation_group, is_handed_off, save_message
+from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
 from adey_apps.rag.serializers import SessionMessageSerializer
 from adey_apps.adey_commons.permissions import has_chat_request_permission
 from adey_apps.rag.utils import key_value_to_dict
@@ -19,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 LOGIN_TIMEOUT = 10
 LOGIN_FAILED = 4401
+LOGIN_TIMED_OUT = 4408
+TRY_AGAIN_LATER = 1013
 SNAPSHOT_SIZE = 100
 
 
@@ -28,9 +32,17 @@ CONVERSATION_STAGE =  {
 }
 
 class ChatConsumer(JsonWebsocketConsumer):
+    # Channels runs every sync consumer on one shared thread, so one customer's AI answer would hold up all the others.
+    dispatch = database_sync_to_async(
+        vars(SyncConsumer)["dispatch"].func,
+        thread_sensitive=False,
+        executor=ThreadPoolExecutor(max_workers=20, thread_name_prefix="chat"),
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.room_name = None
+        self.group = None
 
     def connect(self):
         headers = dict(self.scope["headers"])
@@ -53,9 +65,8 @@ class ChatConsumer(JsonWebsocketConsumer):
                 raise DenyConnection("Origin denied.")
             
             self.chat = chat
-            group = conversation_group(chat, self.session_id)
-            async_to_sync(self.channel_layer.group_add)(group, self.channel_name)
-            self.groups.append(group)
+            self.group = conversation_group(chat, self.session_id)
+            async_to_sync(channel_call)("group_add", self.group, self.channel_name)
             initial_message_exists = Message.objects.filter(chat=chat, session_id=self.session_id).exists()
 
             if not initial_message_exists and self.session_id:
@@ -87,6 +98,10 @@ class ChatConsumer(JsonWebsocketConsumer):
             return True
         return origin in chat.allowed_urls
 
+
+    def disconnect(self, code):
+        if self.group:
+            async_to_sync(channel_call)("group_discard", self.group, self.channel_name)
 
     def conversation_message(self, event):
         self.send_json(event["frame"])
@@ -138,15 +153,18 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
     user = None
 
     async def connect(self):
+        self.subscriptions = set()
         await self.accept()
         self.login_timer = asyncio.create_task(self.close_without_login())
 
     async def disconnect(self, code):
         self.login_timer.cancel()
+        for group in self.subscriptions:
+            await channel_call("group_discard", group, self.channel_name)
 
     async def close_without_login(self):
         await asyncio.sleep(LOGIN_TIMEOUT)
-        await self.close(code=LOGIN_FAILED)
+        await self.close(code=LOGIN_TIMED_OUT)
 
     async def receive_json(self, content, **kwargs):
         action = content.get("type")
@@ -165,27 +183,29 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
                 await self.unsubscribe(chat, ref)
 
     async def login(self, token):
+        self.login_timer.cancel()
         try:
             self.user = await self.authenticate(token)
         except APIException:
             await self.close(code=LOGIN_FAILED)
             return
-        self.login_timer.cancel()
         await self.send_json({"type": "ready"})
 
     async def subscribe(self, chat, ref):
         group = agent_group(chat, ref["session_id"])
-        if group not in self.groups:
-            await self.channel_layer.group_add(group, self.channel_name)
-            self.groups.append(group)
+        if group not in self.subscriptions:
+            self.subscriptions.add(group)
+            if not await channel_call("group_add", group, self.channel_name):
+                await self.close(code=TRY_AGAIN_LATER)
+                return
         # after joining, so a message saved in between is not missed; the client drops duplicates by id
         await self.send_json({"type": "snapshot", **ref, **await self.snapshot(chat, ref["session_id"])})
 
     async def unsubscribe(self, chat, ref):
         group = agent_group(chat, ref["session_id"])
-        if group in self.groups:
-            await self.channel_layer.group_discard(group, self.channel_name)
-            self.groups.remove(group)
+        if group in self.subscriptions:
+            self.subscriptions.remove(group)
+            await channel_call("group_discard", group, self.channel_name)
 
     async def conversation_message(self, event):
         await self.send_json(event["frame"])

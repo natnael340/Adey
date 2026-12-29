@@ -141,13 +141,13 @@ def test_other_owners_conversation_is_not_found(owner, chat_factory):
     async_to_sync(scenario)()
 
 
-@pytest.mark.parametrize("first", [
-    {"type": "login", "token": "junk"},
-    {"type": "login"},
-    {"type": "subscribe", "bot_slug": "x", "session_id": "a"},
-    None,
+@pytest.mark.parametrize("first, code", [
+    ({"type": "login", "token": "junk"}, 4401),
+    ({"type": "login"}, 4401),
+    ({"type": "subscribe", "bot_slug": "x", "session_id": "a"}, 4401),
+    (None, 4408),
 ])
-def test_socket_is_closed_without_valid_login(first, mocker):
+def test_socket_is_closed_without_valid_login(first, code, mocker):
     if first is None:
         mocker.patch("adey_apps.rag.consumers.LOGIN_TIMEOUT", 0.1)
 
@@ -155,7 +155,7 @@ def test_socket_is_closed_without_valid_login(first, mocker):
         async with agent_socket() as ws:
             if first:
                 await ws.send_json_to(first)
-            assert (await ws.receive_output())["code"] == 4401
+            assert (await ws.receive_output())["code"] == code
 
     async_to_sync(scenario)()
 
