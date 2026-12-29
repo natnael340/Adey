@@ -253,7 +253,7 @@ def test_leak_cases_never_show_internal_content_to_the_model(leak_run, user):
 
 def test_leak_cases_catch_unmarked_content(leak_run, user, mocker):
     _, _, run = leak_run
-    mocker.patch.object(ingest, "strip_internal", lambda text: text)
+    mocker.patch.object(ingest, "strip_internal", lambda text, metadata=None: text)
     chat = create_leak_bot(user)
     Resource.objects.filter(chat=chat).update(is_internal=False)
     ingest.index_chat(chat)

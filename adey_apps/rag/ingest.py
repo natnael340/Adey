@@ -1,7 +1,9 @@
 import csv
+import html
 import io
 import json
 import re
+import unicodedata
 from collections import defaultdict
 
 from langchain_core.documents import Document
@@ -17,9 +19,13 @@ CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 
 _SEPARATOR_LINE = re.compile(r"^\|[\s:|-]*-[\s:|-]*$")
-_INTERNAL_MARKER = r"\[\s*/?\s*internal\s*\]"
+_BRACKETS = re.compile(r"[\[［【](?P<label>[^\[\]［］【】]*)[\]］】]")
+_BRACKET_ENTITY = re.compile(r"&(?:#0*9[13]|#x0*5[bd]|[lr](?:brack|sqb));", re.IGNORECASE)
+_MARKER_LINE_END = re.compile(r"[ \t]*\r?\n")
+_LINK_TARGET = re.compile(r'\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"\n]*")?\)')
 _LOOKS_INTERNAL = re.compile(
     r"(?<![^\W_])(?:(?:strictly |company )?confidential|(?:internal|staff|employees?)(?: use)? only|internal use"
+    r"|(?:staff|employees?) director(?:y|ies)|payroll|salar(?:y|ies)|supplier (?:costs?|prices?|pricing)|cost prices?"
     r"|internal (?:notes?|memo|documents?|contacts?|directory|pric(?:es?|ing))|meeting (?:notes|minutes)"
     r"|(?:do not|don't|not to be|must not be) (?:be )?(?:shared?|distributed?|announced?|disclosed?|forward(?:ed)?)"
     r"|not for (?:customers|the public|public release|distribution)|unannounced|under embargo)(?![^\W_])".replace(" ", r"[\s_-]+"),
@@ -28,22 +34,61 @@ _LOOKS_INTERNAL = re.compile(
 _MD_HEADERS = [("#", "h1"), ("##", "h2"), ("###", "h3")]
 
 
-def strip_internal(text: str) -> str:
-    """Remove every [internal] ... [/internal] part. A missing marker hides more text, never less."""
-    text = re.sub(rf"^[ \t]*({_INTERNAL_MARKER})[ \t]*\r?\n", r"\1", text, flags=re.MULTILINE | re.IGNORECASE)
-    pieces = re.split(f"({_INTERNAL_MARKER})", text, flags=re.IGNORECASE)
-    public, depth = [], 0
-    for i in range(0, len(pieces), 2):
-        if i:
-            depth = max(depth - 1, 0) if "/" in pieces[i - 1] else depth + 1
-        before_closing = i + 1 < len(pieces) and "/" in pieces[i + 1]
-        # page breaks survive, so PDF page numbers stay right
-        public.append("\f" * pieces[i].count("\f") if depth or before_closing else pieces[i])
+def strip_internal(text: str, metadata: dict | None = None) -> str:
+    """Remove marked passages, preserving PDF page breaks even inside markers."""
+    kind = metadata.get("type") if metadata else "MD"
+    text = _BRACKET_ENTITY.sub(lambda m: html.unescape(m[0]), text)
+    public, depth, start = [], 0, 0
+    for match in _BRACKETS.finditer(text):
+        # Normalize only the label. HTML closing tags must never count as a closing slash.
+        label = unicodedata.normalize("NFKC", html.unescape(match["label"])).casefold()
+        if kind == "JSON":
+            # Consume escaped backslashes in pairs before interpreting whitespace escapes.
+            label = re.sub(r"\\[\\nrtfb]", "", label)
+        label = re.sub(r"<[^<>]*>", "", label)
+        label = re.sub(r"[^a-z0-9/]", "", label.replace("⁄", "/").replace("∕", "/"))
+        closing = label.startswith("/")
+        if not label.lstrip("/").startswith("internal"):
+            continue
+        if kind in ("MD", "HTML") and not closing and not depth and _LINK_TARGET.match(text, match.end()):
+            continue
+
+        before = text[start:match.start()]
+        start = match.end()
+        if depth or closing:
+            public.append("\f" * before.count("\f"))
+        else:
+            public.append(before)
+        public.append("\f" * match[0].count("\f"))
+        if closing:
+            depth = max(0, depth - 1)
+        else:
+            depth += 1
+        newline = _MARKER_LINE_END.match(text, start)
+        if newline and not before.rpartition("\n")[2].strip(" \t"):
+            start = newline.end()
+
+    if depth and metadata is not None:
+        metadata["unclosed_internal"] = True
+    public.append("\f" * text[start:].count("\f") if depth else text[start:])
     return "".join(public)
+
+
+class _JsonObject(dict):
+    """Let json.dumps pretty-print every pair, including repeated marker keys."""
+
+    def __init__(self, pairs):
+        super().__init__(pairs)
+        self.pairs = pairs
+
+    def items(self):
+        return self.pairs
 
 
 def find_internal_hint(resource: Resource, docs: list[Document]) -> str:
     """The first phrase suggesting customers should not see this document, or an empty string."""
+    if any(d.metadata.get("unclosed_internal") for d in docs):
+        return "Unclosed [internal] marker"
     match = _LOOKS_INTERNAL.search("\n".join([resource.name, *(d.page_content for d in docs)]))
     return " ".join(match[0].split())[:100] if match else ""
 
@@ -63,17 +108,19 @@ def load_resource(resource: Resource) -> list[Document]:
         pages = ((page.extract_text() or "").replace("\f", "\n") for page in PdfReader(io.BytesIO(data)).pages)
         return [
             Document(page_content=text, metadata={**metadata, "page": number})
-            for number, text in enumerate(strip_internal("\f".join(pages)).split("\f"), start=1)
-            if text.strip()
+            for number, text in enumerate(strip_internal("\f".join(pages), metadata).split("\f"), start=1)
+            if text.strip() or metadata.get("unclosed_internal")
         ]
     text = data.decode("utf-8", errors="replace")
     if resource.document_type == Resource.DocumentTypeChoices.JSON:
-        text = strip_internal(json.dumps(json.loads(text), indent=2, ensure_ascii=False))
+        parsed = json.loads(text, object_pairs_hook=_JsonObject)
+        text = strip_internal(json.dumps(parsed, indent=2, ensure_ascii=False), metadata)
     elif resource.document_type == Resource.DocumentTypeChoices.HTML:
         # twice: comments vanish in markdownify, and markers split across tags only join up after it
-        text = clean_text(strip_internal(markdownify(strip_internal(text), heading_style="ATX")))
+        markdown = markdownify(strip_internal(text, metadata), heading_style="ATX")
+        text = clean_text(strip_internal(markdown, metadata))
     else:
-        text = clean_text(strip_internal(text))
+        text = clean_text(strip_internal(text, metadata))
     return [Document(page_content=text, metadata={**metadata, "page": None})]
 
 

@@ -1,5 +1,6 @@
 from collections.abc import Iterable
-from django.db import models
+from django.db import models, transaction
+from django.db.models.functions import Now
 from django.core.exceptions import ValidationError
 from django.contrib.postgres.fields import ArrayField
 from django.template.defaultfilters import slugify
@@ -46,12 +47,17 @@ class Resource(BaseModel):
         ]
 
 
+    @transaction.atomic
     def save(self, **kwargs) -> None:
         if not self.slug:
             self.slug = slugify(self.name)
-        if self.document and not self.document._committed:
+        replaced = self.document and not self.document._committed
+        if replaced:
             self.version = uuid4()
-        return super().save(**kwargs)
+        super().save(**kwargs)
+        # Keep the history cutoff even if this file is subsequently deleted.
+        if self.is_internal or replaced:
+            Chat.objects.filter(pk=self.chat_id).update(updated=Now())
     
     
     def __str__(self) -> str:

@@ -57,3 +57,16 @@ def test_recent_history_skips_notices_and_the_current_question(db, chat):
     history = recent_history(chat, "s", before_id=question.id)
     assert [m.content for m in history] == ["from a person"]
     assert isinstance(history[0], AIMessage)
+
+
+def test_recent_history_excludes_old_answers_after_marking_internal(db, chat, resource_factory):
+    resource = resource_factory(chat=chat)
+    Message.objects.create(chat=chat, session_id="s", message="cost?", message_type=MessageTypeChoices.HUMAN)
+    Message.objects.create(chat=chat, session_id="s", message="secret")
+    assert [m.content for m in recent_history(chat, "s")] == ["cost?", "secret"]
+    resource.is_internal = True
+    resource.save(update_fields=["is_internal"])
+    Message.objects.create(chat=chat, session_id="s", message="new answer")
+    assert [m.content for m in recent_history(chat, "s")] == ["cost?", "new answer"]
+    resource.delete()
+    assert [m.content for m in recent_history(chat, "s")] == ["cost?", "new answer"]

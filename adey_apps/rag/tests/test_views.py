@@ -247,3 +247,8 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
     ]
     assert statuses == [200] * 10 + [429]
     assert logged_in_client.get(url).status_code == 200
+
+
+def test_unclosed_internal_marker_warns_even_when_nothing_public_remains(chat, logged_in_client):
+    response = _upload(logged_in_client, chat, b"[internal]Margin 40%")
+    assert "unclosed" in response.json()["internal_hint"].lower()

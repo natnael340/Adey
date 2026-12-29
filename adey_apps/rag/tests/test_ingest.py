@@ -162,6 +162,16 @@ def test_strip_internal_hides_marked_text_and_fails_closed(text, public):
 
 
 @pytest.mark.parametrize("document_type, content", [
+    ("MD", r"Open 9-5. \[internal\]Margin\[/internal\] Call us."),
+    ("MD", "Open 9-5. [**internal**]Margin[/**internal**] Call us."),
+    ("MD", "Open 9-5. [~~in__ter__nal~~]Margin[/`internal`] Call us."),
+    ("HTML", "Open 9-5. [<b>internal</b>]Margin[/<i>internal</i>] Call us."),
+    ("JSON", r'{"a":"Open 9-5. [in\\ternal]Margin[/in\\ternal] Call us."}'),
+    ("JSON", r'{"a":"Open 9-5. [in\nternal]Margin[/in\nternal] Call us."}'),
+    ("MD", "Open 9-5. &#91;internal&#93;Margin&#91;/internal&#93; Call us."),
+    ("TXT", "Open 9-5. [in\u200bternal\u2060]Margin[/\ufeffinternal] Call us."),
+    ("TXT", "Open 9-5. ［ＩＮＴＥＲＮＡＬ］Margin［／internal］ Call us."),
+    ("TXT", "Open 9-5. [internal note]Margin[/internal note] Call us."),
     ("TXT", "Open 9-5.\n[internal]Margin 40%.[/internal]\nCall us."),
     ("MD", "# Hours\nOpen 9-5.\n[internal]\n## Pricing notes\nMargin 40%.\n[/internal]\n# Contact\nCall us."),
     ("HTML", "<p>Open 9-5.</p><!-- [internal] --><p>Margin 40%.</p><!-- [/internal] --><p>Call us.</p>"),
@@ -231,3 +241,29 @@ def test_index_chat_flags_existing_documents_that_look_internal(pg_vector_db, fa
     index_chat(chat)
     resource.refresh_from_db()
     assert resource.internal_hint == "Staff only"
+
+
+@pytest.mark.parametrize("title", ["Staff directory", "Employee directory", "Payroll 2026", "Salaries",
+                                   "Supplier costs", "Supplier prices", "Cost price"])
+def test_sensitive_titles_warn(db, resource_factory, title):
+    assert find_internal_hint(resource_factory(name=title), [])
+
+
+def test_internal_link_keeps_public_text():
+    text = "See [Internal](/x) doors. Open 9-5."
+    assert strip_internal(text) == text
+
+
+def test_nested_json_preserves_repeated_keys_and_marker_pairs(db, resource_factory):
+    content = b'{"a":{"[internal]":"","x":"secret1","[/internal]":"","b":"public","[internal]":"","y":"secret2","[/internal]":""}}'
+    resource = resource_factory(document_type="JSON", document=ContentFile(content, name="f.json"))
+    [doc] = load_resource(resource)
+    assert "secret" not in doc.page_content
+    assert "public" in doc.page_content
+
+
+def test_parentheses_in_plain_text_do_not_turn_a_marker_into_a_link(db, resource_factory):
+    resource = resource_factory(document_type="TXT", document=ContentFile(b"[internal](secret)", name="f.txt"))
+    docs = load_resource(resource)
+    assert "secret" not in docs[0].page_content
+    assert "unclosed" in find_internal_hint(resource, docs).lower()
