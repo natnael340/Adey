@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 LOGIN_TIMEOUT = 10
 LOGIN_FAILED = 4401
 LOGIN_TIMED_OUT = 4408
-TRY_AGAIN_LATER = 1013
+TRY_AGAIN_LATER = 4013  # autobahn, under Daphne, refuses to send 1013
 SNAPSHOT_SIZE = 100
 
 

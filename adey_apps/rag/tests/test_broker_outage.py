@@ -92,7 +92,7 @@ def test_agent_is_told_to_retry(owned_chat, user_with_password, unreachable):
     async def scenario():
         async with agent_socket(user_with_password) as ws:
             await ws.send_json_to({"type": "subscribe", "bot_slug": owned_chat.slug, "session_id": "a"})
-            assert (await ws.receive_output())["code"] == 1013
+            assert (await ws.receive_output())["code"] == 4013
         assert not unreachable.cancelled
 
     async_to_sync(scenario)()
