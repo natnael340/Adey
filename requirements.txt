@@ -8,7 +8,7 @@ asgiref==3.7.2
 async-timeout==4.0.3
 asyncpg==0.32.0
 attrs==23.1.0
-autobahn==23.1.2
+autobahn==24.4.2
 Automat==22.10.0
 beautifulsoup4==4.15.0
 billiard==4.2.0

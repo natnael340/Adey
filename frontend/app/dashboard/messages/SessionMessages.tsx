@@ -5,60 +5,53 @@ import Api from "@/app/components/Api";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { UserMessageType } from "@/app/types/types";
+import { ConversationRef } from "@/app/types/types";
 import { Send, Loader2, Bot, User, Headphones } from "lucide-react";
 import { cn } from "@/lib/utils";
+import useAgentSocket, { freshToken } from "./useAgentSocket";
 
-interface Props {
-  botSlug: string;
-  sessionId: string;
-  token: string;
+interface Props extends ConversationRef {
+  pictureUrl?: string;
+  live: ReturnType<typeof useAgentSocket>;
 }
 
-export default function SessionMessages({ botSlug, sessionId, token }: Props) {
-  const api = new Api(token);
-  const [messages, setMessages] = useState<UserMessageType[]>([]);
-  const [next, setNext] = useState<string | null>(null);
-  const [prev, setPrev] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const [takeover, setTakeover] = useState(false);
+export default function SessionMessages({
+  botSlug,
+  sessionId,
+  pictureUrl,
+  live,
+}: Props) {
+  const { messages, isHandoff: takeover, loading, status } = live;
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [hasMounted, setHasMounted] = useState(false);
 
   useEffect(() => {
     setHasMounted(true);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setMessages([]);
-    setNext(null);
-    setPrev(null);
-    setTakeover(false);
-    (async () => {
-      try {
-        const data = await api.get_messages_by_session(botSlug, sessionId);
-        if (cancelled) return;
-        setMessages(data.results || []);
-        setNext(data.next || null);
-        setPrev(data.prev || null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, token]);
-
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottom = useRef(true);
+  const lastId = messages[messages.length - 1]?.id;
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [lastId]);
+
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  const alert =
+    error ||
+    {
+      connecting: "",
+      ready: "",
+      reconnecting: "Live updates stopped. Reconnecting…",
+      loggedOut: "Live updates stopped. Refresh the page to reconnect.",
+    }[status];
 
   const fmtTime = (iso: string) =>
     new Date(iso)
@@ -71,30 +64,35 @@ export default function SessionMessages({ botSlug, sessionId, token }: Props) {
       .replace("PM", "pm");
 
   const onTakeoverChange = async (checked: boolean) => {
+    setBusy(true);
+    setError("");
     try {
+      const api = new Api((await freshToken()) ?? "");
       await api.send_human_handoff(botSlug, sessionId, { is_handoff: checked });
-      setTakeover(checked);
+      live.setHandoff(checked);
     } catch (e) {
-      console.error("Human takeover failed.");
+      setError("Could not change takeover. Try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const onSend = async () => {
-    if (!takeover || !text.trim()) return;
-    const payload = text.trim();
+    const message = text.trim();
+    if (!takeover || busy || !message) return;
+    setBusy(true);
+    setError("");
     setText("");
     try {
-      const msg: UserMessageType = {
-        username: "Agent",
-        message: payload,
-        message_type: "HUMAN",
-        session_id: sessionId,
-        created: new Date().toISOString(),
-        chat: { name: "You", slug: "human" },
-      };
-      setMessages((prev) => [...prev, msg]);
+      const api = new Api((await freshToken()) ?? "");
+      const saved = await api.send_agent_reply(botSlug, sessionId, message);
+      atBottom.current = true;
+      live.addMessage(saved);
     } catch (e) {
-      console.error("send failed", e);
+      setText(message);
+      setError("Message not sent. Try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -144,15 +142,27 @@ export default function SessionMessages({ botSlug, sessionId, token }: Props) {
           </div>
           <Switch
             id="takeover"
+            aria-label="Take over conversation"
             checked={takeover}
+            disabled={loading || busy}
             onCheckedChange={(v) => onTakeoverChange(Boolean(v))}
           />
         </div>
       </div>
 
+      {alert && (
+        <p
+          role="alert"
+          className="px-5 py-2 text-sm bg-amber-50 text-amber-800 border-b border-amber-100"
+        >
+          {alert}
+        </p>
+      )}
+
       {/* Messages area */}
       <div
         ref={scrollRef}
+        onScroll={onScroll}
         className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/50"
       >
         {loading && (
@@ -168,31 +178,43 @@ export default function SessionMessages({ botSlug, sessionId, token }: Props) {
         )}
 
         {!loading &&
-          messages.map((m, i) => {
+          messages.map((m) => {
+            if (m.message_type === "SYSTEM") {
+              return (
+                <p key={m.id} className="text-center text-xs text-slate-500">
+                  {m.message}
+                </p>
+              );
+            }
             const isHuman = m.message_type === "HUMAN";
+            const isAgent = m.message_type === "AGENT";
             return (
               <div
-                key={m.created + i}
+                key={m.id}
                 className={cn("flex gap-3", isHuman ? "flex-row-reverse" : "")}
               >
                 <Avatar
                   className={cn(
                     "h-8 w-8 shrink-0",
-                    isHuman ? "ring-2 ring-slate-200" : "ring-2 ring-emerald-200"
+                    isHuman && "ring-2 ring-slate-200",
+                    isAgent && "ring-2 ring-blue-200",
+                    !isHuman && !isAgent && "ring-2 ring-emerald-200"
                   )}
                 >
-                  {!isHuman && m.chat.assistant_picture_url ? (
-                    <AvatarImage src={m.chat.assistant_picture_url} />
+                  {!isHuman && !isAgent && pictureUrl ? (
+                    <AvatarImage src={pictureUrl} />
                   ) : null}
                   <AvatarFallback
                     className={cn(
-                      isHuman
-                        ? "bg-slate-700 text-white"
-                        : "bg-emerald-100 text-emerald-700"
+                      isHuman && "bg-slate-700 text-white",
+                      isAgent && "bg-blue-100 text-blue-700",
+                      !isHuman && !isAgent && "bg-emerald-100 text-emerald-700"
                     )}
                   >
                     {isHuman ? (
                       <User className="h-4 w-4" />
+                    ) : isAgent ? (
+                      <Headphones className="h-4 w-4" />
                     ) : (
                       <Bot className="h-4 w-4" />
                     )}
@@ -202,11 +224,19 @@ export default function SessionMessages({ botSlug, sessionId, token }: Props) {
                 <div
                   className={cn(
                     "max-w-[70%] rounded-2xl px-4 py-2.5",
-                    isHuman
-                      ? "bg-slate-900 text-white rounded-tr-md"
-                      : "bg-white border border-slate-200 text-slate-800 rounded-tl-md"
+                    isHuman && "bg-slate-900 text-white rounded-tr-md",
+                    isAgent &&
+                      "bg-blue-50 border border-blue-200 text-slate-800 rounded-tl-md",
+                    !isHuman &&
+                      !isAgent &&
+                      "bg-white border border-slate-200 text-slate-800 rounded-tl-md"
                   )}
                 >
+                  {isAgent && (
+                    <p className="text-[10px] font-medium text-blue-700 mb-0.5">
+                      Team
+                    </p>
+                  )}
                   <p className="text-sm whitespace-pre-wrap leading-relaxed">
                     {m.message}
                   </p>
@@ -247,7 +277,8 @@ export default function SessionMessages({ botSlug, sessionId, token }: Props) {
           </div>
           <Button
             onClick={onSend}
-            disabled={!takeover || !text.trim()}
+            aria-label="Send"
+            disabled={!takeover || busy || !text.trim()}
             className="h-[46px] px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl disabled:opacity-50"
           >
             <Send className="h-4 w-4" />

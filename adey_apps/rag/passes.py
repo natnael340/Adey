@@ -23,15 +23,20 @@ class PassResult:
     route: str = ""
 
 
-def recent_history(chat: Chat, session_id: str, turns: int = HISTORY_TURNS) -> list[BaseMessage]:
-    rows = Message.objects.filter(chat=chat, session_id=session_id).order_by("-id")[: 2 * turns]
+def recent_history(
+    chat: Chat, session_id: str, turns: int = HISTORY_TURNS, before_id: int | None = None
+) -> list[BaseMessage]:
+    messages = Message.objects.filter(chat=chat, session_id=session_id).exclude(message_type=MessageTypeChoices.SYSTEM)
+    if before_id is not None:
+        messages = messages.filter(id__lt=before_id)
+    rows = messages.order_by("-id")[: 2 * turns]
     return [
         (HumanMessage if row.message_type == MessageTypeChoices.HUMAN else AIMessage)(content=row.message)
         for row in reversed(rows)
     ]
 
 
-def answer(chat: Chat, session_id: str, question: str) -> PassResult:
-    history = recent_history(chat, session_id)
+def answer(chat: Chat, session_id: str, question: str, before_id: int | None = None) -> PassResult:
+    history = recent_history(chat, session_id, before_id=before_id)
     return import_string(settings.AGENT_PASSES[settings.AGENT_DEFAULT_PASS])(chat).run(question, session_id, history)
 

@@ -6,7 +6,6 @@ import ChatCard from "../components/ChatCard";
 import { Context } from "../../hooks/ChatContext";
 import Api from "@/app/components/Api";
 import { Loader2, Bot, Plus } from "lucide-react";
-import { DialogTrigger } from "@/components/ui/dialog";
 
 type ParamType = {
   initialData: ChatType[];
@@ -63,15 +62,13 @@ const ChatBots = ({ initialData }: ParamType) => {
           Create your first AI assistant to start engaging with your customers
           automatically.
         </p>
-        <DialogTrigger asChild>
-          <button
-            onClick={toggleFormOpen}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-all duration-200 shadow-sm hover:shadow-md"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Create your first bot</span>
-          </button>
-        </DialogTrigger>
+        <button
+          onClick={toggleFormOpen}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-lg transition-all duration-200 shadow-sm hover:shadow-md"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Create your first bot</span>
+        </button>
       </div>
     );
   }

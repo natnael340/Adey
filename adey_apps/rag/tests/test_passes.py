@@ -45,3 +45,15 @@ def test_rag_pass_keeps_fixed_refusal(db, chat, settings, mocker):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
     result = answer(chat, "s", "hello")
     assert result == PassResult(RAG_REFUSAL.format(company_name=chat.business_name), refused=True)
+
+
+def test_recent_history_skips_notices_and_the_current_question(db, chat):
+    def add(text, kind):
+        return Message.objects.create(chat=chat, session_id="s", message=text, message_type=kind)
+
+    add("from a person", MessageTypeChoices.AGENT)
+    add("joined", MessageTypeChoices.SYSTEM)
+    question = add("current question", MessageTypeChoices.HUMAN)
+    history = recent_history(chat, "s", before_id=question.id)
+    assert [m.content for m in history] == ["from a person"]
+    assert isinstance(history[0], AIMessage)
