@@ -119,3 +119,25 @@ TOOL_UNAVAILABLE = (
     "I'm sorry, I couldn't check that right now. Please try again in a moment, "
     "or ask me anything else about {company_name}."
 )
+
+PERSON_AVAILABLE = (
+    "I've let the team know, and someone will join this chat as soon as they can. "
+    "If you can't wait, leave your email or phone number and they'll contact you."
+)
+
+PERSON_AWAY = (
+    "Nobody from the team is available right now. Leave your email or phone number and they'll get back to you."
+)
+
+PERSON_CONTACT_SAVED = "Thank you. I've passed your contact details to the team, and they'll get back to you."
+
+PERSON_REPLY_PREFIX = {
+    "angry": "I'm sorry this has been frustrating. ",
+    "repeated_failure": "I'm sorry I couldn't help with that. ",
+}
+
+PERSON_ALERT_REASON = {
+    "human_request": "A customer chatting with {assistant_name} asked for a person.",
+    "angry": "A customer chatting with {assistant_name} is upset.",
+    "repeated_failure": "{assistant_name} couldn't help a customer twice in a row.",
+}
