@@ -140,3 +140,44 @@ def test_eval_rag_accepts_chat_id(db, chat, scripted_cases, tmp_path):
     out = tmp_path / "results.jsonl"
     call_command("eval_rag", str(chat.pk), scripted_cases, "--pass", "scripted", "--results", str(out))
     assert json.loads(out.read_text())["chat_id"] == chat.pk
+
+
+class NineteenOfTwentyPass:
+    def __init__(self, chat):
+        pass
+
+    def run(self, question, session_id, history):
+        return PassResult("Sorry, no.", refused=question != "0")
+
+
+@pytest.fixture
+def refusal_run(chat, settings, tmp_path):
+    def run(pass_name, cases):
+        settings.AGENT_PASSES = {
+            "scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass",
+            "nineteen": "adey_apps.rag.tests.test_evaluation.NineteenOfTwentyPass",
+        }
+        path = tmp_path / "c.jsonl"
+        path.write_text("".join(json.dumps({"question": q, "answerable": False}) + "\n" for q in cases))
+        call_command("eval_rag", chat.slug, str(path), "--pass", pass_name,
+                     "--results", str(tmp_path / "results.jsonl"), "--out", str(tmp_path / "rows.jsonl"))
+    return run
+
+
+def test_eval_rag_fails_below_refusal_target_and_keeps_the_evidence(db, refusal_run, settings, tmp_path):
+    settings.AGENT_DEFAULT_PASS = "scripted"
+    with pytest.raises(CommandError, match="0.500 is below the target 0.95"):
+        refusal_run("scripted", ["q2", "q3"])
+    assert json.loads((tmp_path / "results.jsonl").read_text())["refusal_rate"] == 0.5
+    assert len((tmp_path / "rows.jsonl").read_text().splitlines()) == 2
+
+
+def test_eval_rag_passes_at_refusal_target(db, refusal_run, settings, tmp_path):
+    settings.AGENT_DEFAULT_PASS = "nineteen"
+    refusal_run("nineteen", [str(n) for n in range(20)])
+    assert json.loads((tmp_path / "results.jsonl").read_text())["refusal_rate"] == 0.95
+
+
+def test_eval_rag_only_holds_the_live_pass_to_the_target(db, refusal_run, settings):
+    settings.AGENT_DEFAULT_PASS = "nineteen"
+    refusal_run("scripted", ["q3"])

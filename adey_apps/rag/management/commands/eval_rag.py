@@ -4,7 +4,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from adey_apps.rag.evaluation import load_cases, record, run_eval
+from adey_apps.rag.evaluation import REFUSAL_TARGET, load_cases, record, run_eval
 from adey_apps.rag.models import Chat
 
 RESULTS_PATH = Path(__file__).resolve().parents[2] / "evals" / "results.jsonl"
@@ -33,6 +33,7 @@ class Command(BaseCommand):
             raise CommandError(f"Unknown pass {unknown[0]!r}; valid: {', '.join(settings.AGENT_PASSES)}")
         case_list = load_cases(cases)
         all_rows = []
+        live_refusal_rate = None
         for name in names:
             report = run_eval(chats[0], case_list, name)
             all_rows += report.pop("rows")
@@ -40,6 +41,10 @@ class Command(BaseCommand):
                 " ".join(f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in report.items())
             )
             record(results, report, chat=chats[0], cases_path=cases)
+            if name == settings.AGENT_DEFAULT_PASS:
+                live_refusal_rate = report["refusal_rate"]
         if out:
             with open(out, "w", encoding="utf-8") as f:
                 f.writelines(json.dumps(row) + "\n" for row in all_rows)
+        if live_refusal_rate is not None and live_refusal_rate < REFUSAL_TARGET:
+            raise CommandError(f"refusal_rate {live_refusal_rate:.3f} is below the target {REFUSAL_TARGET}")

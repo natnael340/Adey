@@ -12,6 +12,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from adey_apps.rag.models import Chat
 
+REFUSAL_TARGET = 0.95
+
 
 @dataclass(frozen=True)
 class EvalCase:
