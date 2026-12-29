@@ -1,9 +1,10 @@
-from uuid import uuid4
+from asgiref.sync import async_to_sync
 from channels.generic.websocket import JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
 from django.conf import settings
 from adey_apps.rag.passes import answer
-from adey_apps.rag.models import Chat, Message, MessageTypeChoices, HumanHandOff
+from adey_apps.rag.models import Chat, Message, MessageTypeChoices
+from adey_apps.rag.handoff import conversation_group, is_handed_off
 from adey_apps.adey_commons.permissions import has_chat_request_permission
 from adey_apps.rag.utils import key_value_to_dict
 import logging
@@ -20,7 +21,6 @@ class ChatConsumer(JsonWebsocketConsumer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.room_name = None
-        self.humanhandoff = False
 
     def connect(self):
         headers = dict(self.scope["headers"])
@@ -42,8 +42,10 @@ class ChatConsumer(JsonWebsocketConsumer):
             if not self.check_permission(headers, chat):
                 raise DenyConnection("Origin denied.")
             
-            self.humanhandoff = HumanHandOff.objects.filter(session_id=self.session_id, is_handoff=True, ).exists()
             self.chat = chat
+            group = conversation_group(chat, self.session_id)
+            async_to_sync(self.channel_layer.group_add)(group, self.channel_name)
+            self.groups.append(group)
             initial_message_exists = Message.objects.filter(chat=chat, session_id=self.session_id).exists()
 
             if not initial_message_exists and self.session_id:
@@ -81,9 +83,12 @@ class ChatConsumer(JsonWebsocketConsumer):
         return origin in chat.allowed_urls
 
 
+    def conversation_message(self, event):
+        self.send_json(event["frame"])
+
     def receive_json(self, content, **kwargs):  
         if content["type"] == "message":
-            if self.humanhandoff:
+            if is_handed_off(self.chat, self.session_id):
                 Message.objects.create(
                     chat=self.chat, 
                     session_id=self.session_id, 
@@ -100,9 +105,14 @@ class ChatConsumer(JsonWebsocketConsumer):
                self.close()
                return
 
-            
+            question = Message.objects.create(
+                chat=self.chat,
+                session_id=self.session_id,
+                message=content["message"],
+                message_type=MessageTypeChoices.HUMAN,
+            )
             try:
-                result = answer(self.chat, self.session_id, content["message"])
+                result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:
                 logger.error(e.__str__())
                 self.send_json({
@@ -110,12 +120,8 @@ class ChatConsumer(JsonWebsocketConsumer):
                     "message": "Server error!",
                 })
             else:
-                Message.objects.create(
-                    chat=self.chat, 
-                    session_id=self.session_id, 
-                    message=content["message"],
-                    message_type=MessageTypeChoices.HUMAN,
-                )
+                if is_handed_off(self.chat, self.session_id):
+                    return
                 Message.objects.create(
                     chat=self.chat, 
                     session_id=self.session_id, 

@@ -14,6 +14,8 @@ from adey_apps.rag.fields import EncryptedJSONField
 class MessageTypeChoices(models.TextChoices):
     AI = "AI", "AI"
     HUMAN = "HUMAN", "HUMAN"
+    AGENT = "AGENT", "AGENT"
+    SYSTEM = "SYSTEM", "SYSTEM"
 
 
 class Resource(BaseModel):

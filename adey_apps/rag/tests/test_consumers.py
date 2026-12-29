@@ -1,0 +1,122 @@
+import pytest
+from channels.layers import InMemoryChannelLayer
+
+from adey_apps.rag.consumers import ChatConsumer
+from adey_apps.rag.handoff import conversation_group
+from adey_apps.rag.models import HumanHandOff, Message
+from adey_apps.rag.passes import PassResult
+
+
+@pytest.fixture
+def consumer(settings, chat, mocker):
+    settings.FRONTEND_URLS = ["http://localhost:3000"]
+    consumer = ChatConsumer()
+    consumer.scope = {
+        "headers": [
+            (b"cookie", b"user_session_id=session-1"),
+            (b"origin", b"http://localhost:3000"),
+        ],
+        "url_route": {"kwargs": {"chat_id": str(chat.identifier)}},
+    }
+    consumer.channel_layer = InMemoryChannelLayer()
+    consumer.channel_name = "test-channel"
+    mocker.patch.object(consumer, "accept")
+    mocker.patch.object(consumer, "send_json")
+    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    return consumer
+
+
+@pytest.mark.django_db
+def test_consumer_connect_does_not_answer(consumer, mocker):
+    answer = mocker.patch("adey_apps.rag.consumers.answer")
+
+    consumer.connect()
+
+    consumer.accept.assert_called_once()
+    answer.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_consumer_answers_message_and_sends_sources(consumer, chat, mocker):
+    sources = [{"title": "T", "page": 2}]
+    answer = mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("answer", sources))
+    consumer.connect()
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    question = Message.objects.get(message="hi")
+    answer.assert_called_once_with(chat, "session-1", "hi", before_id=question.id)
+    consumer.send_json.assert_called_with(
+        {"type": "message", "message_type": "AI", "message": "answer", "sources": sources}
+    )
+    assert Message.objects.filter(chat=chat, session_id="session-1", message="answer").count() == 1
+
+
+@pytest.mark.django_db
+def test_consumer_does_not_answer_when_quota_is_exceeded(consumer, mocker):
+    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+    answer = mocker.patch("adey_apps.rag.consumers.answer")
+    mocker.patch.object(consumer, "close")
+    consumer.connect()
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    consumer.close.assert_called_once()
+    answer.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_takeover_silences_ai_on_open_socket(consumer, chat, mocker):
+    answer = mocker.patch("adey_apps.rag.consumers.answer")
+    consumer.connect()
+    HumanHandOff.objects.create(bot=chat, session_id="session-1", is_handoff=True)
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    answer.assert_not_called()
+    assert Message.objects.filter(message="hi", message_type="HUMAN").exists()
+
+
+@pytest.mark.django_db
+def test_takeover_of_another_assistant_does_not_silence_this_one(consumer, chat_factory, mocker):
+    answer = mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("answer"))
+    HumanHandOff.objects.create(bot=chat_factory(), session_id="session-1", is_handoff=True)
+    consumer.connect()
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    answer.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_takeover_while_ai_is_answering_drops_the_answer(consumer, chat, mocker):
+    def take_over(*args, **kwargs):
+        assert Message.objects.filter(message="hi").exists()  # the agent can already see the question
+        HumanHandOff.objects.create(bot=chat, session_id="session-1", is_handoff=True)
+        return PassResult("too late")
+
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=take_over)
+    consumer.connect()
+    consumer.send_json.reset_mock()
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    consumer.send_json.assert_not_called()
+    assert not Message.objects.filter(message="too late").exists()
+
+
+@pytest.mark.django_db
+def test_question_is_kept_when_the_ai_fails(consumer, mocker):
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=RuntimeError)
+    consumer.connect()
+
+    consumer.receive_json({"type": "message", "message": "hi"})
+
+    consumer.send_json.assert_called_with({"type": "error", "message": "Server error!"})
+    assert Message.objects.filter(message="hi").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("session_id", ["a b/ü%", "x" * 256])
+def test_conversation_group_is_always_a_valid_name(chat, session_id):
+    assert InMemoryChannelLayer().valid_group_name(conversation_group(chat, session_id))

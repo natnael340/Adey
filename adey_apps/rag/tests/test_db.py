@@ -3,9 +3,6 @@ import sqlalchemy
 from langchain_core.documents import Document
 
 from adey_apps.rag import db as rag_db
-from adey_apps.rag.consumers import ChatConsumer
-from adey_apps.rag.models import Message
-from adey_apps.rag.passes import PassResult
 
 PG_URL = "postgres://adey:secret@db.example.com:5432/adey?sslmode=require"
 
@@ -37,64 +34,6 @@ def test_get_vector_engine_is_created_once_with_pool_settings(settings, mocker):
         pool_pre_ping=True,
         pool_recycle=300,
     )
-
-
-# --- consumer ----------------------------------------------------------------
-
-
-@pytest.fixture
-def consumer(settings, chat, mocker):
-    settings.FRONTEND_URLS = ["http://localhost:3000"]
-    consumer = ChatConsumer()
-    consumer.scope = {
-        "headers": [
-            (b"cookie", b"user_session_id=session-1"),
-            (b"origin", b"http://localhost:3000"),
-        ],
-        "url_route": {"kwargs": {"chat_id": str(chat.identifier)}},
-    }
-    mocker.patch.object(consumer, "accept")
-    mocker.patch.object(consumer, "send_json")
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
-    return consumer
-
-
-@pytest.mark.django_db
-def test_consumer_connect_does_not_answer(consumer, mocker):
-    answer = mocker.patch("adey_apps.rag.consumers.answer")
-
-    consumer.connect()
-
-    consumer.accept.assert_called_once()
-    answer.assert_not_called()
-
-
-@pytest.mark.django_db
-def test_consumer_answers_message_and_sends_sources(consumer, chat, mocker):
-    sources = [{"title": "T", "page": 2}]
-    answer = mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("answer", sources))
-    consumer.connect()
-
-    consumer.receive_json({"type": "message", "message": "hi"})
-
-    answer.assert_called_once_with(chat, "session-1", "hi")
-    consumer.send_json.assert_called_with(
-        {"type": "message", "message_type": "AI", "message": "answer", "sources": sources}
-    )
-    assert Message.objects.filter(chat=chat, session_id="session-1", message="answer").count() == 1
-
-
-@pytest.mark.django_db
-def test_consumer_does_not_answer_when_quota_is_exceeded(consumer, mocker):
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
-    answer = mocker.patch("adey_apps.rag.consumers.answer")
-    mocker.patch.object(consumer, "close")
-    consumer.connect()
-
-    consumer.receive_json({"type": "message", "message": "hi"})
-
-    consumer.close.assert_called_once()
-    answer.assert_not_called()
 
 
 # --- integration tests (need a Postgres with the pgvector extension) ---------

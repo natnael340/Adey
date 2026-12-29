@@ -33,3 +33,15 @@ def test_answer_defaults_to_router(db, chat, mocker):
     run = mocker.patch.object(RagPass, "run", return_value=PassResult("from rag"))
     assert answer(chat, "s", "refund policy?") == PassResult("from rag")
     run.assert_called_once_with("refund policy?", "s", [])
+
+
+def test_recent_history_skips_notices_and_the_current_question(db, chat):
+    def add(text, kind):
+        return Message.objects.create(chat=chat, session_id="s", message=text, message_type=kind)
+
+    add("from a person", MessageTypeChoices.AGENT)
+    add("joined", MessageTypeChoices.SYSTEM)
+    question = add("current question", MessageTypeChoices.HUMAN)
+    history = recent_history(chat, "s", before_id=question.id)
+    assert [m.content for m in history] == ["from a person"]
+    assert isinstance(history[0], AIMessage)
