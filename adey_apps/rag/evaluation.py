@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
@@ -83,7 +84,10 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
         row = {"question": case.question, "pass": pass_name}
         history = [(AIMessage if i % 2 else HumanMessage)(content=turn) for i, turn in enumerate(case.history)]
         try:
-            result = runner.run(case.question, f"eval-{uuid4().hex}", history)
+            # rolled back so a question that asks for a person never alerts the owner or shows up in the inbox
+            with transaction.atomic():
+                result = runner.run(case.question, f"eval-{uuid4().hex}", history)
+                transaction.set_rollback(True)
             row |= {"answer": result.answer, "sources": result.sources, "refused": result.refused,
                     "route": result.route}
         except Exception as e:

@@ -5,8 +5,9 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, load_cases, record, run_eval
-from adey_apps.rag.models import Chat
+from adey_apps.rag.models import Chat, PersonRequest
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.person_request import request_person
 from adey_apps.rag.retrieval import hybrid_search
 
 
@@ -206,3 +207,19 @@ def test_expected_sources_exist_in_the_committed_documents(bot):
 def test_create_eval_bots_needs_an_existing_user(db):
     with pytest.raises(CommandError, match="No user exists"):
         call_command("create_eval_bots", "nobody@adey.test")
+
+
+class AskForAPersonPass:
+    def __init__(self, chat):
+        self.chat = chat
+
+    def run(self, question, session_id, history):
+        return PassResult(request_person(self.chat, session_id, "human_request"))
+
+
+def test_eval_leaves_no_waiting_customers(db, chat, settings, mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    settings.AGENT_PASSES = {"person": "adey_apps.rag.tests.test_evaluation.AskForAPersonPass"}
+    report = run_eval(chat, [EvalCase("a human please", True)], "person")
+    assert report["errors"] == 0
+    assert not PersonRequest.objects.exists()
