@@ -19,6 +19,7 @@ def test_reset_email_uses_brand_template(settings):
     assert "print" not in html.lower()
     assert message.body.startswith("Reset your password")
     assert f"Reset password: {URL}" in message.body and "Button" not in message.body
+    assert "ask for this" in message.body and "ask for this" in html
 
 
 def test_verification_email_text(settings):
