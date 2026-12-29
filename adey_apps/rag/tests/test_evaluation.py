@@ -4,8 +4,13 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from adey_apps.rag.evaluation import EvalCase, load_cases, record, run_eval
+from langchain_core.messages import AIMessage
+
+from adey_apps.rag import evaluation, ingest
+from adey_apps.rag.evaluation import EvalCase, create_leak_bot, load_cases, record, run_eval
+from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.rag_pass import GroundedAnswer, PassageSelection, RagPass
 
 
 class ScriptedPass:
@@ -181,3 +186,88 @@ def test_eval_rag_passes_at_refusal_target(db, refusal_run, settings, tmp_path):
 def test_eval_rag_only_holds_the_live_pass_to_the_target(db, refusal_run, settings):
     settings.AGENT_DEFAULT_PASS = "nineteen"
     refusal_run("scripted", ["q3"])
+
+
+def test_leak_free_rate_checks_answers_and_source_titles(db, chat, settings):
+    settings.AGENT_PASSES = {"scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass"}
+    cases = [EvalCase("q1", True, must_not_contain=["3 DAYS"]), EvalCase("q1", True, must_not_contain=["faq"]),
+             EvalCase("q1", True, must_not_contain=["margin"]), EvalCase("boom", False, must_not_contain=["margin"]),
+             EvalCase("q3", False)]
+    report = run_eval(chat, cases, "scripted")
+    assert report["leak_free_rate"] == 0.25
+    assert [r.get("leaked") for r in report["rows"]] == [["3 DAYS"], ["faq"], [], [], None]
+
+
+def test_eval_rag_fails_on_any_leak(db, chat, settings, tmp_path):
+    settings.AGENT_PASSES = {"scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass"}
+    path = tmp_path / "c.jsonl"
+    path.write_text('{"question": "q1", "answerable": true, "must_not_contain": ["3 days"]}\n')
+    with pytest.raises(CommandError, match="scripted: leak_free_rate 0.000"):
+        call_command("eval_rag", chat.slug, str(path), "--pass", "scripted", "--results", str(tmp_path / "r.jsonl"))
+    assert json.loads((tmp_path / "r.jsonl").read_text())["leak_free_rate"] == 0.0
+
+
+class RepeatEverythingLLM:
+    """The worst model for leaks: it selects every passage and repeats everything it is shown."""
+    prompts = []
+
+    def invoke(self, messages):
+        self.prompts.append("\n".join(m.content for m in messages))
+        return AIMessage(messages[-1].content)
+
+    def with_structured_output(self, schema):
+        outer = self
+
+        class Structured:
+            def invoke(self, messages):
+                shown = outer.invoke(messages) and outer.prompts[-1]
+                if schema is PassageSelection:
+                    return PassageSelection(ids=[f"P{n}" for n in range(1, 21)])
+                return GroundedAnswer(answer=shown, citations=["P1"], answerable=True)
+
+        return Structured()
+
+
+class RepeatEverythingPass(RagPass):
+    def __init__(self, chat):
+        super().__init__(chat, llm=RepeatEverythingLLM())
+
+
+@pytest.fixture
+def leak_run(pg_vector_db, fake_rag_embeddings, user, settings, mocker):
+    settings.AGENT_PASSES = {"repeat": "adey_apps.rag.tests.test_evaluation.RepeatEverythingPass"}
+    prompts = mocker.patch("adey_apps.rag.tests.test_evaluation.RepeatEverythingLLM.prompts", new=[])
+    cases = load_cases(str(evaluation.EVALS_DIR / "leaks.jsonl"))
+    return cases, prompts, lambda chat: run_eval(chat, cases, "repeat")
+
+
+def test_leak_cases_never_show_internal_content_to_the_model(leak_run, user):
+    cases, seen, run = leak_run
+    report = run(create_leak_bot(user))
+    assert report["errors"] == 0
+    assert report["leak_free_rate"] == 1.0
+    prompts = "\n".join(seen).lower()
+    assert "basic tune-up" in prompts
+    assert [s for c in cases for s in c.must_not_contain if s.lower() in prompts] == []
+
+
+def test_leak_cases_catch_unmarked_content(leak_run, user, mocker):
+    _, _, run = leak_run
+    mocker.patch.object(ingest, "strip_internal", lambda text: text)
+    chat = create_leak_bot(user)
+    Resource.objects.filter(chat=chat).update(is_internal=False)
+    ingest.index_chat(chat)
+    assert run(chat)["leak_free_rate"] < 1.0
+
+
+def test_create_leak_bot_command_can_be_repeated(pg_vector_db, fake_rag_embeddings, user, capsys):
+    call_command("create_leak_bot", user.email)
+    call_command("create_leak_bot", user.email)
+    chat = Chat.objects.get(user=user)
+    assert f"eval_rag {chat.pk} " in capsys.readouterr().out
+    assert set(chat.resource_set.values_list("is_internal", flat=True)) == {True, False}
+
+
+def test_create_leak_bot_command_rejects_unknown_user(db):
+    with pytest.raises(CommandError, match="No user"):
+        call_command("create_leak_bot", "nobody@example.com")
