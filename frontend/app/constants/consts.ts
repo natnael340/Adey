@@ -1,8 +1,24 @@
-import { PlanType } from "../types/types";
+import { PlanType, WidgetSettingsType } from "../types/types";
 
 export const [HUMAN, AI] = ["HUMAN", "AI"];
 export const EMBED_CODE = `<meta name="adey_chat_id" content="YOUR-ASSISTANT-ID" />
 <script type="module" crossorigin src="https://s3.us-east-2.amazonaws.com/app.adeychatbot/static/chatbots/index.js"></script>`;
+export const DEFAULT_WIDGET_SETTINGS: WidgetSettingsType = {
+  intro_text: "Hello! How can I assist you today?",
+  widget_language: "en",
+  widget_position: "right",
+};
+export const WIDGET_LANGUAGES = {
+  en: "English",
+  am: "አማርኛ",
+  ar: "العربية",
+  es: "Español",
+  fr: "Français",
+};
+export const WIDGET_POSITIONS = {
+  right: "Bottom right",
+  left: "Bottom left",
+};
 export const COLORS = [
   "red-500",
   "orange-500",

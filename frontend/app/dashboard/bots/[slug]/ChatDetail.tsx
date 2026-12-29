@@ -5,6 +5,7 @@ import { Context } from "./ChatDetailContext";
 import { ChatFormType, ChatDetailType } from "@/app/types/types";
 import ChatForm from "../../components/ChatForm";
 import Api from "@/app/components/Api";
+import { DEFAULT_WIDGET_SETTINGS } from "@/app/constants/consts";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +30,7 @@ const ChatDetail = () => {
     business_description: "",
     business_name: "",
     allowed_urls: [],
+    ...DEFAULT_WIDGET_SETTINGS,
   });
   const [_chatForm, _setChatForm] = useState<ChatFormType>({
     name: "",
@@ -39,6 +41,7 @@ const ChatDetail = () => {
     business_description: "",
     business_name: "",
     allowed_urls: [],
+    ...DEFAULT_WIDGET_SETTINGS,
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [openModal, setOpenModal] = useState<boolean>(false);
@@ -56,6 +59,9 @@ const ChatDetail = () => {
       business_name: data.business_name,
       name: data.name,
       allowed_urls: data.allowed_urls,
+      intro_text: data.intro_text,
+      widget_language: data.widget_language,
+      widget_position: data.widget_position,
     };
     setChatForm(form);
     _setChatForm(form);
@@ -76,6 +82,9 @@ const ChatDetail = () => {
         business_name: data.business_name,
         name: data.name,
         allowed_urls: data.allowed_urls,
+        intro_text: data.intro_text,
+        widget_language: data.widget_language,
+        widget_position: data.widget_position,
       };
       setChatForm(form);
       _setChatForm(form);
