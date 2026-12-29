@@ -34,7 +34,7 @@ class ToolPass:
             result = agent.invoke({"messages": [*history, HumanMessage(question)]}, {"recursion_limit": RECURSION_LIMIT})
         except Exception:
             logger.exception("tool chat=%s calls=0 outcome=error", self.chat.pk)
-            return PassResult(answer=TOOL_UNAVAILABLE.format(company_name=self.chat.business_name))
+            return PassResult(answer=TOOL_UNAVAILABLE.format(company_name=self.chat.business_name), refused=True)
         messages = result["messages"]
         logger.info("tool chat=%s calls=%d outcome=answered", self.chat.pk,
                     sum(isinstance(m, ToolMessage) for m in messages))

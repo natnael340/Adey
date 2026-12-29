@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   UserMessageType,
   UserMessageDataWithPagination,
 } from "@/app/types/types";
 import Api from "@/app/components/Api";
+import { freshToken } from "./useAgentSocket";
 import { ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ interface Props {
   token: string;
   onSelect: (args: { sessionId: string; botSlug: string }) => void;
   botFilter: string;
+  refresh: number;
   selectedId?: { sessionId: string; botSlug: string } | null;
 }
 
@@ -38,6 +40,7 @@ const Messages = ({
   token,
   onSelect,
   botFilter,
+  refresh,
   selectedId,
 }: Props) => {
   const [failed, setFailed] = useState(false);
@@ -47,7 +50,7 @@ const Messages = ({
   );
   const [next, setNext] = useState<string | null>(initialData.next);
   const [prev, setPrev] = useState<string | null>(initialData.prev);
-  const api = new Api(token);
+  const currentPage = useRef<string | undefined>();
 
   useEffect(() => {
     setHasMounted(true);
@@ -57,7 +60,9 @@ const Messages = ({
     url?: string,
     query_params?: Record<string, string>
   ) => {
+    currentPage.current = url;
     try {
+      const api = new Api((await freshToken()) ?? token);
       const data = await api.get_messages(url, query_params);
       setFailed(false);
       setMessages(data.results);
@@ -96,6 +101,16 @@ const Messages = ({
   useEffect(() => {
     fetchPage(undefined, botFilter === "ALL" ? undefined : { bot_slug: botFilter });
   }, [botFilter]);
+
+  useEffect(() => {
+    if (!refresh) return;
+    const page = currentPage.current;
+    // a page link already carries the bot filter
+    fetchPage(
+      page,
+      page || botFilter === "ALL" ? undefined : { bot_slug: botFilter }
+    );
+  }, [refresh]);
 
   const fmtTime = (iso: string) =>
     new Date(iso)
@@ -203,6 +218,11 @@ const Messages = ({
                     </span>
                     {!isSelected(row.msg) && (
                       <RoleBadge role={row.msg.message_type} />
+                    )}
+                    {row.msg.waiting && (
+                      <span className="px-1.5 py-0.5 text-[10px] rounded font-medium whitespace-nowrap bg-amber-100 text-amber-800">
+                        Waiting for a person
+                      </span>
                     )}
                   </div>
 
