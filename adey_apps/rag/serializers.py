@@ -215,10 +215,17 @@ class ResourceReadSerializer(serializers.ModelSerializer):
 
    
 class MessageSerializer(serializers.ModelSerializer):
-    message_type = serializers.CharField(read_only=True)
+    """Customer-facing. Released widgets only know AI and HUMAN; `sender` carries the real type."""
+    message_type = serializers.SerializerMethodField()
+    sender = serializers.CharField(source="message_type", read_only=True)
+
     class Meta:
         model = Message
-        fields = ('username', 'message', 'message_type', "seen", "created")
+        fields = ('username', 'message', 'message_type', "sender", "seen", "created")
+
+    def get_message_type(self, instance):
+        is_customer = instance.message_type == MessageTypeChoices.HUMAN
+        return (MessageTypeChoices.HUMAN if is_customer else MessageTypeChoices.AI).value
 
     def get_assistant_picture_url(self, instance):
         if instance.assistant_picture:
@@ -231,6 +238,17 @@ class MessageSerializer(serializers.ModelSerializer):
     
     def get_resources(self, instance):
         return instance.resource_set.count()
+
+class SessionMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Message
+        fields = ("id", "message", "message_type", "created")
+        read_only_fields = fields
+
+
+class AgentReplySerializer(serializers.Serializer):
+    message = serializers.CharField()
+
 
 class MessageListSerializer(serializers.ModelSerializer):
     message_type = serializers.CharField(read_only=True)

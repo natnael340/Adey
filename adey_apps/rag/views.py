@@ -38,10 +38,13 @@ from adey_apps.rag.serializers import (
     MessageListSerializer,
     WidgetPreferenceSerializer,
     HumanHandOffSerializer,
+    SessionMessageSerializer,
+    AgentReplySerializer,
     SkillCatalogSerializer,
     ChatSkillSerializer,
     merge_config,
 )
+from adey_apps.rag.handoff import is_handed_off, post_to_customer
 from adey_apps.rag.mixins import ChatMixin
 from adey_apps.rag.db import delete_chat_chunks
 from adey_apps.rag.ingest import index_chat
@@ -377,11 +380,34 @@ class HumanHandOffViewSet(ChatMixin, CreateModelMixin, GenericViewSet):
 
 
     def create(self, request, *args, **kwargs):
-        humanhandoff = HumanHandOff.objects.filter(bot=request.chat, session_id=self.kwargs.get("session_id")).first()
+        chat, session_id = request.chat, self.kwargs["session_id"]
+        if not Message.objects.filter(chat=chat, session_id=session_id).exists():
+            raise NotFound("Conversation not found.")
+        was_handed_off = is_handed_off(chat, session_id)
+        humanhandoff = HumanHandOff.objects.filter(bot=chat, session_id=session_id).first()
 
         serializer = self.get_serializer(data=request.data, instance=humanhandoff,)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
+        is_handoff = serializer.instance.is_handoff
+        if is_handoff != was_handed_off:
+            notice = "A team member has joined the chat." if is_handoff else f"{chat.assistant_name} is back to help you."
+            post_to_customer(chat, session_id, notice, MessageTypeChoices.SYSTEM)
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
+
+    @action(detail=False, methods=["POST"])
+    def reply(self, request, *args, **kwargs):
+        serializer = AgentReplySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        session_id = self.kwargs["session_id"]
+        if not is_handed_off(request.chat, session_id):
+            return Response(
+                {"success": False, "message": "Take over the conversation before replying."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        message = post_to_customer(
+            request.chat, session_id, serializer.validated_data["message"], MessageTypeChoices.AGENT
+        )
+        return Response(SessionMessageSerializer(message).data, status=status.HTTP_201_CREATED)
 
