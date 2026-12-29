@@ -30,15 +30,20 @@ def agent_group(chat: Chat, session_id: str) -> str:
     return conversation_group(chat, session_id) + ".agent"
 
 
-def save_message(chat: Chat, session_id: str, text: str, message_type: str) -> Message:
-    message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type)
+def save_message(chat: Chat, session_id: str, text: str, message_type: str, **extra) -> Message:
+    message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type, **extra)
+    notify_agent(message)
+    return message
+
+
+def notify_agent(message: Message) -> None:
+    chat, session_id = message.chat, message.session_id
     _push(agent_group(chat, session_id), {
         "type": "message",
         "bot_slug": chat.slug,
         "session_id": session_id,
         "message": dict(SessionMessageSerializer(message).data),
     })
-    return message
 
 
 def push_handoff(chat: Chat, session_id: str, is_handoff: bool) -> None:
@@ -57,6 +62,7 @@ def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) 
         # released widgets only know AI and HUMAN; `sender` carries the real type
         "message_type": MessageTypeChoices.AI.value,
         "sender": str(message_type),
+        "id": message.id,
         "message": text,
     })
     return message

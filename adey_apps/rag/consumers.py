@@ -11,6 +11,7 @@ from django.conf import settings
 from django.utils.timezone import now
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from adey_apps.rag import delivery
 from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
@@ -54,8 +55,10 @@ class ChatConsumer(JsonWebsocketConsumer):
         
         self.chat_id = self.scope["url_route"]["kwargs"]["chat_id"]
         cookie = headers.get(b"cookie", None)
+        query = dict(parse_qsl(self.scope.get("query_string", b"").decode()))
+        self.resume = query.get("resume") == "1"
         self.session_id = visitor_session_id(
-            dict(parse_qsl(self.scope.get("query_string", b"").decode())),
+            query,
             key_value_to_dict(cookie.decode("utf-8")) if cookie else {},
         )
         if not self.session_id:
@@ -95,41 +98,60 @@ class ChatConsumer(JsonWebsocketConsumer):
             async_to_sync(channel_call)("group_discard", self.group, self.channel_name)
 
     def conversation_message(self, event):
-        self.send_json(event["frame"])
+        frame = event["frame"].copy()
+        if not self.resume:
+            frame.pop("id", None)
+        self.send_json(frame)
 
     def receive_json(self, content, **kwargs):  
-        if content["type"] == "message":
-            if is_handed_off(self.chat, self.session_id):
-                save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
-                return
-            
-            if not has_chat_request_permission(self.chat.user):
-               self.send_json({
-                "type": "error",
-                "message": "Request quota limit reached!"
-               })
-               self.close()
-               return
-
-            question = save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
+        if content["type"] == "sync":
+            after = content.get("after", 0)
+            if isinstance(after, int) and 0 <= after < 2**63:
+                self.send_json(delivery.snapshot(self.chat, self.session_id, after))
+        elif content["type"] == "message":
+            handed_off = is_handed_off(self.chat, self.session_id)
+            if "client_id" in content:
+                client_id = content["client_id"]
+                if not isinstance(client_id, str) or not 1 <= len(client_id) <= 64 or "\x00" in client_id:
+                    self.send_json({"type": "error", "message": "Invalid message ID."})
+                    return
+                question, frame = delivery.claim(
+                    self.chat, self.session_id, client_id, content["message"], handed_off, has_chat_request_permission
+                )
+                self.send_json(frame)
+                if question is None:
+                    return
+            else:
+                if not handed_off and not has_chat_request_permission(self.chat.user):
+                    self.send_json({"type": "error", "message": "Request quota limit reached!"})
+                    self.close()
+                    return
+                question = save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
+                if handed_off:
+                    return
             try:
                 result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:
                 logger.error(e.__str__())
                 result = None
             if is_handed_off(self.chat, self.session_id):
+                if question.client_id:
+                    self.send_json(delivery.finish(question, handed_off=True))
                 return
             if result is None or result.refused:
                 person_reply = note_failure(question)
                 if person_reply:
                     result = PassResult(person_reply)
+            if question.client_id:
+                self.send_json(delivery.finish(question, result))
+                return
             if result is None:
                 self.send_json({
                     "type": "error",
                     "message": "Server error!",
                 })
                 return
-            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
+            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI, sources=result.sources)
 
             self.send_json({
                 "type": "message",

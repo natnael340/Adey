@@ -1,6 +1,14 @@
 export type Sender = "AI" | "HUMAN" | "AGENT" | "SYSTEM";
 
-export type Message = { message: string; sender: Sender };
+export type Message = {
+  message: string;
+  sender: Sender;
+  id?: number;
+  client_id?: string;
+  sources?: { title: string | null; page: number | null }[];
+  status?: "sending" | "sent" | "failed";
+  animate?: boolean;
+};
 
 /** Mirrors WIDGET_PREFERENCE_SCHEMA in adey_apps/rag/constants.py */
 export type Theme = {
@@ -39,4 +47,4 @@ export type Settings = {
   unread_messages_count: number;
 };
 
-export type Frame = { type?: string; message?: string; sender?: Sender };
+export type Frame = Partial<Message> & { type?: string; messages?: Message[] };

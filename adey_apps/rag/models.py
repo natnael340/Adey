@@ -127,6 +127,17 @@ class Message(BaseModel):
     chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
     seen = models.BooleanField(default=False) 
     unanswered = models.BooleanField(default=False)
+    client_id = models.CharField(max_length=64, null=True, blank=True)
+    sources = models.JSONField(default=list, blank=True)
+    delivery = models.CharField(max_length=12, default="", blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["chat", "session_id", "client_id", "message_type"], name="unique_widget_turn_sender",
+                condition=models.Q(client_id__isnull=False),
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.username} - {self.session_id}"
