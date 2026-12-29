@@ -43,7 +43,8 @@ export default async function LandingPricing() {
         <p>
           Adey pauses AI replies after {number(plan.max_request_per_month)} incoming messages
           per calendar month across your account. Preview messages and customer messages during
-          takeover count too. You can still reply yourself.
+          takeover count too. After the limit, Adey saves new messages and hands the chat to
+          your team. You can reply from Messages in your dashboard.
         </p>
         <Button href="/auth/signup" variant="primary">
           Create your assistant

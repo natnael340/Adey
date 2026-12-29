@@ -37,7 +37,7 @@ const STEPS = [
   },
   {
     title: "Embed the widget",
-    body: "Copy the meta tag and stylesheet into the head and the script just before the closing body tag.",
+    body: "Add the meta tag to your site’s head and the widget script just before the closing body tag.",
     example: (
       <CodeBlock
         label="Example meta tag"

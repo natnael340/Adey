@@ -73,11 +73,10 @@ export default function Page() {
       <div className="pt-24 pb-16 px-4">
         <header className="max-w-4xl mx-auto text-center mb-16">
           <h1 className="text-5xl font-extrabold leading-tight">
-            Explore Our Platform Features
+            What Adey can do
           </h1>
           <p className="mt-4 text-lg text-gray-600">
-            Unlock powerful capabilities designed to enhance your conversational
-            AI experience.
+            Answer questions from your files and take over a chat when a customer needs your help.
           </p>
         </header>
         <FeaturesList features={features} />

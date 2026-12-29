@@ -63,7 +63,7 @@ const FAQ = [
   { q: "Which files can I upload?", a: "PDF, CSV, Markdown, JSON, HTML and plain text." },
   {
     q: "Will it work on my website builder?",
-    a: "Check that you can add a meta tag and stylesheet in the head and a script before the closing body tag. List your site in Allowed URLs.",
+    a: "Yes, if you can add a meta tag and a script. The widget only runs on sites you list in Allowed URLs. One entry covers all pages on that host. List other subdomains separately.",
   },
   {
     q: "Can I make it look like my brand?",

@@ -7,9 +7,13 @@ from decimal import Decimal
 from urllib.request import urlopen
 
 
-def page_text(path):
+def page_html(path):
     with urlopen(os.environ["WEB_URL"] + path, timeout=60) as response:
-        html = response.read().decode().replace("<!-- -->", "")
+        return response.read().decode()
+
+
+def page_text(path):
+    html = page_html(path).replace("<!-- -->", "")
     html = re.sub(r"<script\b.*?</script>", "", html, flags=re.DOTALL)
     return " ".join(re.sub("<[^>]+>", " ", html).split())
 
@@ -24,6 +28,7 @@ def test_signup_plan():
     price = format(Decimal(str(plan["price"])), ",.2f").rstrip("0").rstrip(".")
     assert f"Basic ${price} / year" in text
     assert f'{plan["max_request_per_month"]:,} incoming messages per calendar month' in text
+    assert "saves new messages and hands the chat to your team" in text
     assert "per assistant" not in text
     assert "upgrade" not in text.lower()
 
@@ -31,6 +36,7 @@ def test_signup_plan():
 def test_public_claims():
     home = page_text("/")
     assert "take over" in home.lower()
+    assert "Allowed URLs" in home and "subdomains" in home
     for page in (home, page_text("/features")):
         for claim in (
             "Track an order",
@@ -47,6 +53,15 @@ def test_public_claims():
             assert claim not in page, claim
 
 
+def test_features_footer():
+    footer = page_html("/features").split("<footer", 1)[1].split("</footer>", 1)[0]
+    links = set(re.findall(r'href="([^"]+)"', footer))
+    assert links == {"/features", "/#pricing", "/tos", "/privacy"}, links
+    assert 'id="pricing"' in page_html("/")
+    assert "<button" not in footer and "<input" not in footer
+
+
 if __name__ == "__main__":
+    test_features_footer()
     test_signup_plan()
     test_public_claims()
