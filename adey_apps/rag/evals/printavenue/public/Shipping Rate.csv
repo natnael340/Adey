@@ -1,0 +1,10 @@
+zone,countries,carrier,service,price_pln_gross,transit_business_days,free_shipping_threshold_pln,notes
+PL,Poland,InPost,Paczkomat locker,12.99,1-2,199,"Threshold = order value after discounts, incl. VAT"
+PL,Poland,DPD,Courier,18.99,1-2,199,"Threshold = order value after discounts, incl. VAT"
+PL,Poland,DPD,Express next day,34.99,1,none,Order before 12:00 for same-day dispatch
+EU1,Germany; Czechia; Slovakia; Lithuania,DPD,Standard,39.00,3-5,499,
+EU2,France; Netherlands; Belgium; Austria; Denmark; Sweden,DPD,Standard,49.00,4-6,499,
+EU3,Spain; Portugal; Italy; Ireland; Greece; Finland,DHL,Standard,59.00,5-8,none,
+NON-EU-EUR,Norway; Switzerland,DHL,Standard,89.00,5-9,none,Customs duties paid by recipient (DAP)
+UK,United Kingdom,DHL,Standard,79.00,5-9,none,Customs duties paid by recipient (DAP)
+NA,United States; Canada,DHL Express,Express,149.00,4-7,none,Customs duties paid by recipient (DAP)

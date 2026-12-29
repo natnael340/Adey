@@ -4,8 +4,10 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from adey_apps.rag.evaluation import EvalCase, load_cases, record, run_eval
+from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, load_cases, record, run_eval
+from adey_apps.rag.models import Chat
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.retrieval import hybrid_search
 
 
 class ScriptedPass:
@@ -181,3 +183,26 @@ def test_eval_rag_passes_at_refusal_target(db, refusal_run, settings, tmp_path):
 def test_eval_rag_only_holds_the_live_pass_to_the_target(db, refusal_run, settings):
     settings.AGENT_DEFAULT_PASS = "nineteen"
     refusal_run("scripted", ["q3"])
+
+
+def test_create_eval_bots_builds_searchable_bots_and_resets_them(pg_vector_db, fake_rag_embeddings, user):
+    call_command("create_eval_bots", user.email)
+    first = {c.slug: c.pk for c in Chat.objects.filter(user=user)}
+    call_command("create_eval_bots", user.email)
+    assert {c.slug: c.pk for c in Chat.objects.filter(user=user)} == first
+    assert set(first) == {"eval-printavenue", "eval-adey"}
+    chat = Chat.objects.get(slug="eval-printavenue")
+    assert chat.resource_set.count() == 9
+    assert any("39.00" in c.text for c in hybrid_search(str(chat.identifier), "Germany shipping"))
+
+
+@pytest.mark.parametrize("bot", EVAL_BOTS)
+def test_expected_sources_exist_in_the_committed_documents(bot):
+    titles = {p.stem for p in (EVALS_DIR / bot).glob("*/*")}
+    expected = {t for case in load_cases(str(EVALS_DIR / f"{bot}.jsonl")) for t in case.expected_sources}
+    assert expected and expected <= titles
+
+
+def test_create_eval_bots_needs_an_existing_user(db):
+    with pytest.raises(CommandError, match="No user exists"):
+        call_command("create_eval_bots", "nobody@adey.test")

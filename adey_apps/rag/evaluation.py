@@ -6,13 +6,32 @@ from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
 
-from adey_apps.rag.models import Chat
+from adey_apps.rag.ingest import index_chat
+from adey_apps.rag.models import Chat, Resource
+from adey_apps.rag.serializers import EXTENSION_TYPES
 
 REFUSAL_TARGET = 0.95
+EVALS_DIR = Path(__file__).parent / "evals"
+# Each bot's documents are in evals/<bot>/ and its cases in evals/<bot>.jsonl.
+EVAL_BOTS = {
+    "printavenue": {
+        "name": "Customer Support",
+        "business_name": "PrintAvenue",
+        "business_description": "PrintAvenue is a print on demand business which designs and prints unique designs.",
+        "assistant_name": "Ruta",
+    },
+    "adey": {
+        "name": "Adey Customer Support",
+        "business_name": "Adey",
+        "business_description": "Adey is an AI startup.",
+        "assistant_name": "Fikr",
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -27,6 +46,22 @@ class EvalCase:
 def load_cases(path: str) -> list[EvalCase]:
     with open(path, encoding="utf-8") as f:
         return [EvalCase(**json.loads(line)) for line in f if line.strip()]
+
+
+def create_eval_bot(bot: str, user) -> Chat:
+    """Create the bot evals/<bot>.jsonl is written for, or reset its documents."""
+    chat, _ = Chat.objects.get_or_create(user=user, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot])
+    for resource in chat.resource_set.all():
+        resource.delete()
+    for path in sorted((EVALS_DIR / bot).glob("*/*")):
+        Resource.objects.create(
+            chat=chat, name=path.stem, document=ContentFile(path.read_bytes(), name=path.name),
+            document_type=EXTENSION_TYPES[path.suffix[1:]],
+        )
+    index_chat(chat)
+    chat.status = Chat.StatusChoices.FINISHED
+    chat.save()
+    return chat
 
 
 def _rate(num: int, den: int):
