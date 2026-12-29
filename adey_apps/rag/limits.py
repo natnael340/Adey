@@ -3,8 +3,9 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
-from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_handoff, push_message
-from adey_apps.rag.models import HumanHandOff, Message, MessageTypeChoices
+from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
+from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequestReason
+from adey_apps.rag.person_request import alert_team
 from adey_apps.users.models import Subscription
 from adey_apps.users.tasks import send_usage_warning
 
@@ -29,20 +30,16 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
         ).count()
         limit = subscription.plan.max_request_per_month if subscription else 0
         # Deleting a bot can bring the count below a threshold we've already announced.
-        warning_field = "limit_reached_key" if used == limit else "usage_warning_key"
+        warning_field = "limit_reached_key" if used >= limit else "usage_warning_key"
         warning_key = f"{month_start:%Y-%m}:{limit}"
         notify = (
             subscription is not None
-            and used in (limit * 4 // 5, limit)
+            and used >= limit * 4 // 5
             and getattr(subscription, warning_field) != warning_key
         )
         if notify:
             setattr(subscription, warning_field, warning_key)
             subscription.save(update_fields=[warning_field])
-
-        active = is_handed_off(chat, session_id)
-        if not active and used > limit:
-            HumanHandOff.objects.update_or_create(bot=chat, session_id=session_id, defaults={"is_handoff": True})
 
     push_message(question)
     if notify:
@@ -51,10 +48,12 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
         except Exception:
             logger.exception("Could not queue monthly usage warning for owner %s", chat.user_id)
 
-    if active:
+    if is_handed_off(chat, session_id):
         return question, False
     if used > limit:
-        push_handoff(chat, session_id, True)
+        _, created = alert_team(chat, session_id, PersonRequestReason.LIMIT_REACHED)
+        if not created:
+            return question, False
         notice = post_to_customer(
             chat, session_id, "Thanks for your message! I've passed it on to our team.", MessageTypeChoices.SYSTEM
         )

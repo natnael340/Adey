@@ -20,7 +20,7 @@ def send_password_reset_email(to_email: str, url: str) -> None:
 
 @shared_task(autoretry_for=(OSError,), retry_backoff=True)
 def send_usage_warning(to_email: str, used: int, limit: int) -> None:
-    if used == limit:
+    if used >= limit:
         subject = "You've reached your monthly Adey request limit"
         detail = "New questions now go directly to your team. Open Messages to reply."
     else:

@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('users', '0021_rename_emailverificationlog_tokengenerationlog'),
+        ('users', '0022_user_dashboard_seen_at'),
     ]
 
     operations = [

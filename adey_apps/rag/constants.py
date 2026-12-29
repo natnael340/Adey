@@ -103,12 +103,29 @@ Passages:
 
 ROUTER_INSTRUCTIONS = (
     "Pick the source that can answer the customer's latest message. Choose a tool only when the answer "
-    "needs live or customer-specific data, or an action that tool describes."
+    "needs live or customer-specific data, or an action that tool describes. "
+    "If the customer asks for a person, always pick human_request."
 )
 
 KNOWLEDGE_ROUTE_CRITERIA = (
     "Answerable from {company_name}'s documents: policies, products, listed prices, hours, how-tos. "
     "About {company_name}: {business_description}"
+)
+
+HUMAN_REQUEST_CRITERIA = (
+    "The customer asks, in any language, to talk to a person, human, agent, manager or staff member, "
+    "or to be called or contacted by one. Not questions about the company's staff."
+)
+
+ANGRY_CRITERIA = (
+    "The customer is clearly angry: insults, threats to leave or complain, or saying the help is useless. "
+    "Mild annoyance is not enough."
+)
+
+CONTACT_DETAILS_CRITERIA = (
+    "The customer gives an email address, phone number or other way to reach them. "
+    "Not order, invoice or account numbers. "
+    "Pick this, not human_request, whenever the message contains contact details, even if it asks for a call."
 )
 
 TOOL_AGENT_PROMPT = """You are {assistant_name}, the customer support assistant for {company_name}.
@@ -119,3 +136,26 @@ TOOL_UNAVAILABLE = (
     "I'm sorry, I couldn't check that right now. Please try again in a moment, "
     "or ask me anything else about {company_name}."
 )
+
+PERSON_AVAILABLE = (
+    "I've let the team know, and someone will join this chat as soon as they can. "
+    "If you can't wait, leave your email or phone number and they'll contact you."
+)
+
+PERSON_AWAY = (
+    "Nobody from the team is available right now. Leave your email or phone number and they'll get back to you."
+)
+
+PERSON_CONTACT_SAVED = "Thank you. I've passed your contact details to the team, and they'll get back to you."
+
+PERSON_REPLY_PREFIX = {
+    "angry": "I'm sorry this has been frustrating. ",
+    "repeated_failure": "I'm sorry I couldn't help with that. ",
+}
+
+PERSON_ALERT_REASON = {
+    "limit_reached": "A customer chatting with {assistant_name} needs a reply from your team.",
+    "human_request": "A customer chatting with {assistant_name} asked for a person.",
+    "angry": "A customer chatting with {assistant_name} is upset.",
+    "repeated_failure": "{assistant_name} couldn't help a customer twice in a row.",
+}

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-RESERVED_KEYS = {"knowledge"}
+RESERVED_KEYS = {"knowledge", "human_request", "angry", "contact_details"}
 
 
 class SkillRegistry:

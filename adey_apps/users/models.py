@@ -47,6 +47,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_verified = models.BooleanField("IsVerified", default=False)
     is_staff = models.BooleanField("IsStaff", default=False)
     is_superuser = models.BooleanField("IsSuperuser", default=False)
+    dashboard_seen_at = models.DateTimeField("Dashboard seen at", null=True, blank=True)
     
     objects = UserManager()
 
