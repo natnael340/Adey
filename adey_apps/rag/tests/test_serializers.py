@@ -23,7 +23,7 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "allowed_urls",
 ]
 
-RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type')
+RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint')
 RESOURCE_SERIALIZER_DATA = {
     'name': 'Test Resource',
     'slug': 'test-resource',
@@ -164,7 +164,7 @@ def test_resource_serializer_create_instance_correctly(rf, chat_factory, user_wi
     
     assert resource.name == RESOURCE_SERIALIZER_DATA['name']
     assert resource.slug == RESOURCE_SERIALIZER_DATA['slug']
-    assert resource.document.read().decode("utf-8") == RESOURCE_SERIALIZER_DATA["document"]
+    assert resource.document.open().read().decode("utf-8") == RESOURCE_SERIALIZER_DATA["document"]
     assert resource.document_type == RESOURCE_SERIALIZER_DATA['document_type']
 
     chat.refresh_from_db()

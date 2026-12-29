@@ -3,7 +3,7 @@ from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 
 from adey_apps.rag import db as rag_db
-from adey_apps.rag.ingest import index_chat, load_resource, split_documents, split_table
+from adey_apps.rag.ingest import find_internal_hint, index_chat, load_resource, split_documents, split_table, strip_internal
 from adey_apps.rag.utils import clean_text
 
 
@@ -22,7 +22,7 @@ def test_load_resource_reads_text_through_storage(db, resource_factory):
     [doc] = load_resource(resource)
     assert doc.page_content == "Shipping takes 3 days."
     assert doc.metadata == {"chat_id": str(resource.chat.identifier), "title": "FAQ",
-                            "resource": resource.slug, "type": "TXT", "page": None}
+                            "resource": resource.slug, "version": str(resource.version), "type": "TXT", "page": None}
 
 
 def test_split_documents_prefixes_markdown_section_path(db, resource_factory):
@@ -146,3 +146,76 @@ def test_index_chat_keeps_old_index_when_embedding_fails(pg_vector_db, fake_rag_
 def test_clean_text_normalizes_line_endings():
     assert clean_text("a  \r\nb\r\n\r\n\r\n\r\nc") == "a\nb\n\nc"
     assert clean_text("a\rb") == "a\nb"
+
+
+@pytest.mark.parametrize("text, public", [
+    ("Open 9-5. [internal]Margin 40%.[/internal] Call us.", "Open 9-5.  Call us."),
+    ("a [INTERNAL] secret [ / Internal ] b", "a  b"),
+    ("a\n[internal]\nsecret\n[/internal]\nb", "a\nb"),
+    ("a [internal] secret, never closed", "a "),
+    ("secret, opening marker lost [/internal] b", " b"),
+    ("a [internal] secret [internal] secret [/internal] secret", "a "),
+    ("Our internal medicine team [see page 2]", "Our internal medicine team [see page 2]"),
+])
+def test_strip_internal_hides_marked_text_and_fails_closed(text, public):
+    assert strip_internal(text) == public
+
+
+@pytest.mark.parametrize("document_type, content", [
+    ("TXT", "Open 9-5.\n[internal]Margin 40%.[/internal]\nCall us."),
+    ("MD", "# Hours\nOpen 9-5.\n[internal]\n## Pricing notes\nMargin 40%.\n[/internal]\n# Contact\nCall us."),
+    ("HTML", "<p>Open 9-5.</p><!-- [internal] --><p>Margin 40%.</p><!-- [/internal] --><p>Call us.</p>"),
+    ("HTML", "<p>Open 9-5.</p><p>[<span>internal</span>]</p><p>Margin 40%.</p><p>[/<span>internal</span>]</p><p>Call us.</p>"),
+    ("CSV", "topic,note\nhours,Open 9-5.\n[internal]\nmargin,Margin 40%.\n[/internal]\ncontact,Call us."),
+    ("JSON", '{"a": "Open 9-5.", "b": "[internal]Margin 40%.[/internal]", "c": "Call us."}'),
+])
+def test_marked_part_is_left_out_of_every_text_format(db, resource_factory, document_type, content):
+    resource = resource_factory(document_type=document_type, document=ContentFile(content.encode(), name="f"))
+    text = "\n".join(c.page_content for c in split_documents(load_resource(resource)))
+    assert "Open 9-5." in text and "Call us." in text
+    assert "Margin" not in text and "Pricing notes" not in text and "internal" not in text.lower()
+
+
+def test_marked_part_can_span_pdf_pages(db, mocker, resource_factory):
+    pages = ["Open 9-5. [internal] Margin 40%.", "Supplier list.", "Cost sheet. [/internal] Call us."]
+    reader = mocker.patch("adey_apps.rag.ingest.PdfReader")
+    reader.return_value.pages = [mocker.Mock(**{"extract_text.return_value": p}) for p in pages]
+    docs = load_resource(resource_factory(document_type="PDF", document=ContentFile(b"x", name="f.pdf")))
+    assert [(d.metadata["page"], d.page_content.strip()) for d in docs] == [(1, "Open 9-5."), (3, "Call us.")]
+
+
+def test_index_chat_never_reads_or_embeds_internal_documents(pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory):
+    public = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open 9-5.", name="a.txt"))
+    resource_factory(chat=chat, document_type="TXT", is_internal=True, document=ContentFile(b"Margin 40%.", name="b.txt"))
+    load = mocker.patch("adey_apps.rag.ingest.load_resource", side_effect=load_resource)
+    assert index_chat(chat) == 1
+    assert [c.args[0] for c in load.call_args_list] == [public]
+
+
+def test_index_chat_drops_chunks_of_a_document_marked_internal(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Margin 40%.", name="a.txt"))
+    index_chat(chat)
+    resource.is_internal = True
+    resource.save()
+    assert index_chat(chat) == 0
+    assert rag_db.get_chunk_store().similarity_search("x", k=10, filter={"chat_id": str(chat.identifier)}) == []
+
+
+@pytest.mark.parametrize("name, content, hint", [
+    ("Team directory", "INTERNAL USE\nONLY\nAna, ext. 12", "INTERNAL USE ONLY"),
+    ("Q3 meeting notes", "Raise prices in May.", "meeting notes"),
+    ("q3_meeting_notes.txt", "Raise prices in May.", "meeting_notes"),
+    ("Roadmap", "Kiosk app in June. Do not share with customers.", "Do not share"),
+    ("Handbook", "Open 9-5. [internal]Confidential margin[/internal]", ""),
+    ("FAQ", "Our internal medicine clinic is open 9-5.", ""),
+])
+def test_find_internal_hint(db, resource_factory, name, content, hint):
+    resource = resource_factory(name=name, document_type="TXT", document=ContentFile(content.encode(), name="f.txt"))
+    assert find_internal_hint(resource, load_resource(resource)) == hint
+
+
+def test_index_chat_flags_existing_documents_that_look_internal(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Staff only: door code.", name="a.txt"))
+    index_chat(chat)
+    resource.refresh_from_db()
+    assert resource.internal_hint == "Staff only"

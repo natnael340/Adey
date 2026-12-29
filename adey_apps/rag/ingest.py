@@ -17,7 +17,35 @@ CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 
 _SEPARATOR_LINE = re.compile(r"^\|[\s:|-]*-[\s:|-]*$")
+_INTERNAL_MARKER = r"\[\s*/?\s*internal\s*\]"
+_LOOKS_INTERNAL = re.compile(
+    r"(?<![^\W_])(?:(?:strictly |company )?confidential|(?:internal|staff|employees?)(?: use)? only|internal use"
+    r"|internal (?:notes?|memo|documents?|contacts?|directory|pric(?:es?|ing))|meeting (?:notes|minutes)"
+    r"|(?:do not|don't|not to be|must not be) (?:be )?(?:shared?|distributed?|announced?|disclosed?|forward(?:ed)?)"
+    r"|not for (?:customers|the public|public release|distribution)|unannounced|under embargo)(?![^\W_])".replace(" ", r"[\s_-]+"),
+    re.IGNORECASE,
+)
 _MD_HEADERS = [("#", "h1"), ("##", "h2"), ("###", "h3")]
+
+
+def strip_internal(text: str) -> str:
+    """Remove every [internal] ... [/internal] part. A missing marker hides more text, never less."""
+    text = re.sub(rf"^[ \t]*({_INTERNAL_MARKER})[ \t]*\r?\n", r"\1", text, flags=re.MULTILINE | re.IGNORECASE)
+    pieces = re.split(f"({_INTERNAL_MARKER})", text, flags=re.IGNORECASE)
+    public, depth = [], 0
+    for i in range(0, len(pieces), 2):
+        if i:
+            depth = max(depth - 1, 0) if "/" in pieces[i - 1] else depth + 1
+        before_closing = i + 1 < len(pieces) and "/" in pieces[i + 1]
+        # page breaks survive, so PDF page numbers stay right
+        public.append("\f" * pieces[i].count("\f") if depth or before_closing else pieces[i])
+    return "".join(public)
+
+
+def find_internal_hint(resource: Resource, docs: list[Document]) -> str:
+    """The first phrase suggesting customers should not see this document, or an empty string."""
+    match = _LOOKS_INTERNAL.search("\n".join([resource.name, *(d.page_content for d in docs)]))
+    return " ".join(match[0].split())[:100] if match else ""
 
 
 def load_resource(resource: Resource) -> list[Document]:
@@ -25,25 +53,27 @@ def load_resource(resource: Resource) -> list[Document]:
         "chat_id": str(resource.chat.identifier),
         "title": resource.name,
         "resource": resource.slug,
+        "version": str(resource.version),
         "type": resource.document_type,
     }
     with resource.document.open("rb") as file:
         data = file.read()
     if resource.document_type == Resource.DocumentTypeChoices.PDF:
         # shortcut: PDF tables are chunked as prose, use a layout-aware PDF parser if customers upload table-heavy PDFs
-        pages = (page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages)
+        pages = ((page.extract_text() or "").replace("\f", "\n") for page in PdfReader(io.BytesIO(data)).pages)
         return [
             Document(page_content=text, metadata={**metadata, "page": number})
-            for number, text in enumerate(pages, start=1)
+            for number, text in enumerate(strip_internal("\f".join(pages)).split("\f"), start=1)
             if text.strip()
         ]
     text = data.decode("utf-8", errors="replace")
     if resource.document_type == Resource.DocumentTypeChoices.JSON:
-        text = json.dumps(json.loads(text), indent=2, ensure_ascii=False)
+        text = strip_internal(json.dumps(json.loads(text), indent=2, ensure_ascii=False))
     elif resource.document_type == Resource.DocumentTypeChoices.HTML:
-        text = clean_text(markdownify(text, heading_style="ATX"))
+        # twice: comments vanish in markdownify, and markers split across tags only join up after it
+        text = clean_text(strip_internal(markdownify(strip_internal(text), heading_style="ATX")))
     else:
-        text = clean_text(text)
+        text = clean_text(strip_internal(text))
     return [Document(page_content=text, metadata={**metadata, "page": None})]
 
 
@@ -87,6 +117,8 @@ def _split_markdown_tables(text: str) -> list[str | tuple[str, list[str]]]:
 def _csv_table(text: str) -> tuple[str, list[str]]:
     records = []
     for record in csv.reader(io.StringIO(text, newline="")):
+        if not record:
+            continue
         out = io.StringIO()
         csv.writer(out, lineterminator="").writerow(record)
         records.append(out.getvalue())
@@ -138,8 +170,12 @@ def split_documents(docs: list[Document]) -> list[Document]:
 
 def index_chat(chat: Chat) -> int:
     docs = []
-    for resource in chat.resource_set.all():
-        docs.extend(load_resource(resource))
+    for resource in chat.resource_set.filter(is_internal=False):
+        loaded = load_resource(resource)
+        Resource.objects.filter(pk=resource.pk, version=resource.version).update(
+            internal_hint=find_internal_hint(resource, loaded)
+        )
+        docs.extend(loaded)
     chunks = split_documents(docs)
     chat_id = str(chat.identifier)
     if not chunks:

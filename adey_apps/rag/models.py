@@ -33,6 +33,10 @@ class Resource(BaseModel):
     document = models.FileField()
     document_type = models.CharField(max_length=5, choices=DocumentTypeChoices.choices, default=DocumentTypeChoices.TXT)
     chat = models.ForeignKey(to="rag.Chat", on_delete=models.CASCADE)
+    is_internal = models.BooleanField("Internal", default=False)
+    internal_hint = models.CharField(max_length=100, blank=True, default="", editable=False)
+    # Indexed passages carry the version of the file they came from; retrieval ignores any other version.
+    version = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:
         constraints = [
@@ -45,6 +49,8 @@ class Resource(BaseModel):
     def save(self, **kwargs) -> None:
         if not self.slug:
             self.slug = slugify(self.name)
+        if self.document and not self.document._committed:
+            self.version = uuid4()
         return super().save(**kwargs)
     
     
