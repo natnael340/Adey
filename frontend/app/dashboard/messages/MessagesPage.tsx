@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Messages from "./Messages";
 import SessionMessages from "./SessionMessages";
-import { ChatType, UserMessageDataWithPagination } from "@/app/types/types";
+import useAgentSocket from "./useAgentSocket";
+import { ChatType, ConversationRef, UserMessageDataWithPagination } from "@/app/types/types";
 import {
   Select,
   SelectContent,
@@ -20,11 +21,9 @@ interface Props {
 }
 
 const MessagesPage = ({ initialData, token, bots }: Props) => {
-  const [selected, setSelected] = useState<{
-    sessionId: string;
-    botSlug: string;
-  } | null>(null);
+  const [selected, setSelected] = useState<ConversationRef | null>(null);
   const [bot, setBot] = useState<string>("ALL");
+  const live = useAgentSocket(selected);
 
   return (
     <div className="flex gap-4 flex-1 min-h-0">
@@ -66,9 +65,15 @@ const MessagesPage = ({ initialData, token, bots }: Props) => {
       <div className="flex-1 min-w-0">
         {selected ? (
           <SessionMessages
+            // remounts per conversation, so a half-typed reply can't go to another customer
+            key={`${selected.botSlug}/${selected.sessionId}`}
             sessionId={selected.sessionId}
             botSlug={selected.botSlug}
-            token={token}
+            pictureUrl={
+              bots.find((b) => b.slug === selected.botSlug)
+                ?.assistant_picture_url
+            }
+            live={live}
           />
         ) : (
           <div className="h-full flex flex-col items-center justify-center bg-white rounded-2xl border border-slate-200/60">

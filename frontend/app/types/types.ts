@@ -264,6 +264,18 @@ export type UserType = {
   is_verified: boolean;
 };
 
+export type SessionMessageType = {
+  id: number;
+  message: string;
+  message_type: "AI" | "HUMAN" | "AGENT" | "SYSTEM";
+  created: string;
+};
+
+export type ConversationRef = {
+  botSlug: string;
+  sessionId: string;
+};
+
 export type HandoffType = {
   is_handoff: boolean;
 };

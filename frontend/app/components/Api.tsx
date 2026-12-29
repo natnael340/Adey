@@ -13,6 +13,7 @@ import {
   UserMessageDataWithPagination,
   UserType,
   HandoffType,
+  SessionMessageType,
   MessageType,
 } from "../types/types";
 
@@ -67,15 +68,15 @@ class Api {
     return data;
   }
 
-  async get_messages_by_session(
+  async send_agent_reply(
     bot_slug: string,
     session_id: string,
-    page?: string
+    message: string
   ) {
-    const url = page
-      ? page.replace(`${BASE_URL}/api/v1/`, "")
-      : `rag/messages/${bot_slug}/${session_id}/`;
-    const { data } = await this.axios.get<UserMessageDataWithPagination>(url);
+    const { data } = await this.axios.post<SessionMessageType>(
+      `rag/${bot_slug}/${session_id}/handoff/reply/`,
+      { message }
+    );
     return data;
   }
   async send_human_handoff(
