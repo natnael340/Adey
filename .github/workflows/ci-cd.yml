@@ -2,9 +2,6 @@ name: Adey CI/CD Pipeline
 
 on:
   pull_request:
-    branches:
-      - main
-      - develop
   push:
     branches:
       - main
