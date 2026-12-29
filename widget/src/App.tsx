@@ -38,8 +38,10 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
   onFrame.current = (frame) => {
     if (frame.type === "error") {
       setError(frame.message ?? "");
+    } else if (!frame.type) {
+      // the greeting, saved when the chat first opens; it is already on screen from the settings
+      conversation.markSeen();
     } else if (frame.type === "message" && frame.message) {
-      // the greeting comes without a type; it is already on screen from the settings
       const message: Message = { message: frame.message, sender: frame.sender ?? "AI" };
       setMessages((current) => [...current, message]);
       if (open) conversation.markSeen();
@@ -65,28 +67,25 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
 
     // on a phone the keyboard covers the page instead of resizing it
     const viewport = window.visualViewport;
-    if (!viewport) return;
     const fit = () => {
+      if (!viewport) return;
       root.current?.style.setProperty("--viewport-height", `${viewport.height}px`);
       root.current?.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
     };
     fit();
-    viewport.addEventListener("resize", fit);
-    viewport.addEventListener("scroll", fit);
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
     return () => {
-      viewport.removeEventListener("resize", fit);
-      viewport.removeEventListener("scroll", fit);
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      // here, not on click: removing the panel would take the focus away again
+      launcher.current?.focus();
     };
   }, [open]);
 
   useEffect(() => {
     log.current?.scrollTo?.(0, log.current.scrollHeight);
   }, [messages, open]);
-
-  const close = () => {
-    setOpen(false);
-    launcher.current?.focus();
-  };
 
   const send = () => {
     const message = draft.trim();
@@ -101,7 +100,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
   // The customer's site sees keys typed in here as typed on the page, which would trigger its shortcuts.
   const keepKeys = (event: KeyboardEvent) => {
     event.stopPropagation();
-    if (event.type === "keydown" && event.key === "Escape" && open) close();
+    if (event.type === "keydown" && event.key === "Escape" && open) setOpen(false);
   };
 
   const t = translate(settings.language);
@@ -135,7 +134,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
                 {online ? t.online : t.offline}
               </div>
             </div>
-            <button type="button" class="close" aria-label={t.close} onClick={close}>
+            <button type="button" class="close" aria-label={t.close} onClick={() => setOpen(false)}>
               <CloseIcon />
             </button>
           </header>
@@ -179,7 +178,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
         class="launcher"
         aria-expanded={open}
         aria-label={open ? t.close : unread ? `${t.open}. ${t.unread} ${unread}` : t.open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => setOpen(!open)}
       >
         {open ? <CloseIcon /> : <ChatIcon />}
         {unread > 0 && <span class="badge">{unread}</span>}

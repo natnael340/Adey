@@ -89,6 +89,8 @@ test("greets a new visitor at once and only connects when the chat is opened", a
   socket().push({ message_type: "AI", message: "Welcome!" });
   await ui.findByText("Online");
   expect(ui.getAllByText("Welcome!")).toHaveLength(1);
+  // or it would count as unread on the next visit
+  expect(socket().sent).toEqual([{ type: "instruction", action: "message_seen" }]);
 });
 
 test("keeps the session id for the next visit", async () => {
@@ -163,7 +165,7 @@ test("escape closes the chat and returns focus to the button", async () => {
   await waitFor(() => expect(host()!.shadowRoot!.activeElement).toBe(input));
   fireEvent.keyDown(input, { key: "Escape" });
   await waitFor(() => expect(ui.queryByRole("dialog")).toBeNull());
-  expect(host()!.shadowRoot!.activeElement).toBe(ui.getByRole("button"));
+  await waitFor(() => expect(host()!.shadowRoot!.activeElement).toBe(ui.getByRole("button")));
 });
 
 test("does not send blank text or a half-composed word, and hides typing from the site's shortcuts", async () => {
