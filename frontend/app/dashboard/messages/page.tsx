@@ -28,7 +28,17 @@ const MessagesPageRoot = async () => {
         </div>
 
         {/* Main content */}
-        <MessagesPage initialData={data} token={token} bots={bots} />
+        {data.results.length ? (
+          <MessagesPage initialData={data} token={token} bots={bots} />
+        ) : (
+          <div className="rounded-xl bg-white p-8 text-center">
+            <h2 className="font-semibold">No messages yet</h2>
+            <p className="mb-3">Conversations will appear here when someone chats with your bot.</p>
+            <a className="text-blue-700 underline" href="/dashboard/bots">
+              {bots.length ? "Open a bot to get installation instructions" : "Create your first bot"}
+            </a>
+          </div>
+        )}
       </div>
     </ChatContext>
   );

@@ -203,3 +203,16 @@ def test_resource_serializer_rejects_invalid_json(setup_resource_serializer_data
 
     assert not serializer.is_valid()
     assert "Invalid JSON file." in str(serializer.errors["document"])
+
+
+def test_available_tools_only_includes_configured_document_tools(chat):
+    from adey_apps.rag.models import AgentTool
+    from adey_apps.rag.serializers import ChatDetailSerializer
+
+    assert ChatDetailSerializer(chat).data["available_tools"] == []
+    AgentTool.objects.create(name="Scheduler", tool_type="aps", is_active=True)
+    AgentTool.objects.create(name="Disabled", tool_type="rag")
+    AgentTool.objects.create(name="Documents", tool_type="rag", is_active=True)
+    assert ChatDetailSerializer(chat).data["available_tools"] == [
+        {"name": "Documents", "slug": "documents"}
+    ]

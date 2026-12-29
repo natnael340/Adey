@@ -40,6 +40,7 @@ const Messages = ({
   botFilter,
   selectedId,
 }: Props) => {
+  const [failed, setFailed] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [messages, setMessages] = useState<UserMessageType[]>(
     initialData.results
@@ -58,11 +59,12 @@ const Messages = ({
   ) => {
     try {
       const data = await api.get_messages(url, query_params);
+      setFailed(false);
       setMessages(data.results);
       setNext(data.next);
       setPrev(data.prev);
     } catch (err) {
-      console.error("Failed to fetch messages:", err);
+      setFailed(true);
     }
   };
 
@@ -92,20 +94,7 @@ const Messages = ({
   }, [messages, hasMounted]);
 
   useEffect(() => {
-    let canceled = false;
-    (async () => {
-      try {
-        if (botFilter === "ALL") {
-          await fetchPage();
-        } else {
-          await fetchPage(undefined, { bot_slug: botFilter });
-        }
-      } catch (err) {
-        if (!canceled) {
-          console.error("Failed to fetch messages:", err);
-        }
-      }
-    })();
+    fetchPage(undefined, botFilter === "ALL" ? undefined : { bot_slug: botFilter });
   }, [botFilter]);
 
   const fmtTime = (iso: string) =>
@@ -121,6 +110,8 @@ const Messages = ({
   const isSelected = (msg: UserMessageType) =>
     selectedId?.sessionId === msg.session_id &&
     selectedId?.botSlug === msg.chat.slug;
+
+  if (failed) return <p role="alert" className="p-4">Could not load messages. Refresh the page to try again.</p>;
 
   if (messages.length === 0) {
     return (
