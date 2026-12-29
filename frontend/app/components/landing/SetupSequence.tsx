@@ -1,6 +1,5 @@
 import React from "react";
 import { cn } from "@/lib/utils";
-import { EMBED_CODE } from "../../constants/consts";
 import CodeBlock from "../brand/CodeBlock";
 
 const fragment = "rounded-sheet border border-adey-mist bg-adey-paper text-sm text-adey-seed";
@@ -9,7 +8,7 @@ const fragment = "rounded-sheet border border-adey-mist bg-adey-paper text-sm te
 const STEPS = [
   {
     title: "Add your documents",
-    body: "Drop in your returns policy, price list or FAQ. Adey reads them in seconds.",
+    body: "Upload your files, build your assistant and test it in the dashboard.",
     example: (
       <ul data-ui className={cn(fragment, "divide-y divide-adey-mist")}>
         {[
@@ -28,7 +27,7 @@ const STEPS = [
   },
   {
     title: "Choose where it appears",
-    body: "List the sites Adey may run on. Anywhere else, it stays off.",
+    body: "Add your website address to the assistant’s allowed URLs.",
     example: (
       <div data-ui className={cn(fragment, "p-4")}>
         <p className="text-adey-seed/70">Allowed URLs</p>
@@ -37,9 +36,14 @@ const STEPS = [
     ),
   },
   {
-    title: "Paste two lines",
-    body: "Add them to your site’s head. That’s the only code.",
-    example: <CodeBlock label="Add to your site's <head>" code={EMBED_CODE} />,
+    title: "Embed the widget",
+    body: "Copy the meta tag and stylesheet into the head and the script just before the closing body tag.",
+    example: (
+      <CodeBlock
+        label="Example meta tag"
+        code={'<meta name="adey_chat_id" content="YOUR-ASSISTANT-ID" />'}
+      />
+    ),
   },
 ];
 

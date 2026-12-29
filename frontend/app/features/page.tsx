@@ -3,12 +3,12 @@ import Header from "../components/Header";
 import FeaturesList from "./FeaturesList";
 import {
   BarChart2,
-  Calendar,
+  Palette,
   Cpu,
   FileText,
   Megaphone,
   MessageSquare,
-  PackageOpen,
+  Eye,
 } from "lucide-react";
 import Footer from "../components/Footer";
 
@@ -18,49 +18,49 @@ export default function Page() {
       title: "Chat Widget",
       icon: <MessageSquare size={24} />,
       description:
-        "Embeddable chat widget that integrates seamlessly into your site, enabling real-time user conversations.",
+        "Add a chat widget to your website so visitors can ask questions.",
       bg: "bg-gradient-to-br from-yellow-200 to-yellow-100",
     },
     {
       title: "Analytics",
       icon: <BarChart2 size={24} />,
       description:
-        "Comprehensive dashboards showing API usage and conversation metrics for data-driven insights.",
+        "See message and session counts in your dashboard.",
       bg: "bg-gradient-to-br from-green-200 to-green-100",
     },
     {
       title: "AI Assistant",
       icon: <Cpu size={24} />,
       description:
-        "Context-aware assistant enhanced by specialized tools to handle diverse tasks.",
+        "Adey uses recent messages to follow the conversation.",
       bg: "bg-gradient-to-br from-purple-200 to-purple-100",
     },
     {
-      title: "RAG (PDF & DOC)",
+      title: "Document answers",
       icon: <FileText size={24} />,
       description:
-        "Retrieval-Augmented Generation: upload PDFs and text docs, and the assistant uses them to answer queries.",
+        "Upload policies, price lists and FAQs, then build your assistant to answer questions from them.",
       bg: "bg-gradient-to-br from-blue-200 to-blue-100",
     },
     {
-      title: "API Retriever",
-      icon: <PackageOpen size={24} />,
+      title: "Chat preview",
+      icon: <Eye size={24} />,
       description:
-        "Fetch live data from your own API endpoints, allowing the LLM to query and combine external information.",
+        "Try questions in your dashboard before adding the widget to your site.",
       bg: "bg-gradient-to-br from-indigo-200 to-indigo-100",
     },
     {
-      title: "Appointment Scheduler",
-      icon: <Calendar size={24} />,
+      title: "Widget themes",
+      icon: <Palette size={24} />,
       description:
-        "Integrates with Google OAuth to schedule meetings via natural language and LLM tool calls.",
+        "Choose a colour theme for your chat widget.",
       bg: "bg-gradient-to-br from-pink-200 to-pink-100",
     },
     {
-      title: "Communication Elevation",
+      title: "Conversation takeover",
       icon: <Megaphone size={24} />,
       description:
-        "Auto-escalates complex queries to human agents when the AI assistant requires backup.",
+        "Take over a conversation from your dashboard, reply yourself and switch back to AI replies.",
       bg: "bg-gradient-to-br from-red-200 to-red-100",
     },
   ];

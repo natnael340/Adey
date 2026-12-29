@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { getServerSession } from "next-auth";
-import { CalendarCheck, Check, CircleHelp, FileText, Package, UserRoundCheck } from "lucide-react";
+import { MessagesSquare, Check, CircleHelp, FileText, Palette, UserRoundCheck } from "lucide-react";
 import { authOptions } from "../pages/api/auth/[...nextauth]";
 import { brandFonts } from "./fonts";
 import { cn } from "@/lib/utils";
@@ -29,45 +29,45 @@ const JOBS = [
   {
     icon: FileText,
     title: "Answers from your documents",
-    body: "Returns, prices, opening hours. Every answer cites the page it came from.",
+    body: "Give Adey your policies and price lists to answer everyday questions.",
   },
   {
-    icon: Package,
-    title: "Checks orders and stock",
-    body: "Connect your API and Adey looks things up while the customer waits.",
+    icon: Palette,
+    title: "Fits your website",
+    body: "Name your assistant and choose a colour theme for the chat widget.",
   },
   {
-    icon: CalendarCheck,
-    title: "Books appointments",
-    body: "Finds a free slot in your Google Calendar and sends the invitation.",
+    icon: MessagesSquare,
+    title: "Keeps chats together",
+    body: "Open Messages to read recent conversations across your assistants.",
   },
   {
     icon: UserRoundCheck,
-    title: "Hands over to your team",
-    body: "When someone asks for a person, your team gets the chat with everything said so far.",
+    title: "Lets you take over",
+    body: "Pause AI replies, write back yourself and switch Adey back on when you’re ready.",
   },
 ];
 
 const INBOX = [
-  { question: "Can I return a laptop I opened?", status: "Answered" },
-  { question: "Where is order 4471?", status: "Answered" },
-  { question: "Can I talk to a person?", status: "With Maya" },
-  { question: "Do you ship to Kenya?", status: "Not in your files" },
+  { question: "Can I return a laptop I opened?", status: "AI handling" },
+  { question: "How much is delivery?", status: "AI handling" },
+  { question: "Can I exchange a gift?", status: "You’re responding" },
+  { question: "Do you ship to Kenya?", status: "AI handling" },
 ];
 
 const FAQ = [
   {
     q: "What happens when Adey doesn’t know?",
-    a: "It says so instead of guessing, offers to hand the chat to your team, and lists the question in your inbox so you can add a document that covers it.",
+    a: "Adey can say it doesn’t have enough information. You can review the conversation, add a document and rebuild your assistant.",
   },
   { q: "Which files can I upload?", a: "PDF, CSV, Markdown, JSON, HTML and plain text." },
   {
     q: "Will it work on my website builder?",
-    a: "If you can add code to your site’s head, yes. Adey only runs on the addresses you list.",
+    a: "Check that you can add a meta tag and stylesheet in the head and a script before the closing body tag. List your site in Allowed URLs.",
   },
   {
     q: "Can I make it look like my brand?",
-    a: "Yes. Set the assistant’s name, greeting and widget colours from your dashboard.",
+    a: "Yes. Set the assistant’s name and choose a widget theme from your dashboard.",
   },
 ];
 
@@ -86,8 +86,8 @@ export default async function Home() {
             Answers from your own files
           </h1>
           <p className="mt-7 max-w-[46ch] text-lg text-adey-seed/80 sm:text-xl">
-            Adey reads your price lists, policies and FAQs, answers customers at any hour, checks orders, books
-            appointments, and shows where every answer came from.
+            Adey uses your price lists, policies and FAQs to answer customers on your website.
+            You can step into the chat whenever you need to.
           </p>
           <div className="mt-9 flex flex-wrap gap-3">
             <Button href="/auth/signup">Create your assistant</Button>
@@ -114,9 +114,9 @@ export default async function Home() {
             ))}
             <li className={cn(job, "bg-adey-wheat")}>
               <CircleHelp aria-hidden className="row-span-2 h-7 w-7 sm:h-8 sm:w-8" strokeWidth={1.8} />
-              <h3 className="text-lg font-bold sm:text-xl">Says when it doesn’t know</h3>
+              <h3 className="text-lg font-bold sm:text-xl">When details are missing</h3>
               <p className="leading-relaxed text-adey-seed/80">
-                No guessing. If your files don’t cover it, Adey says so and offers a person.
+                When your files don’t cover a question, Adey can say it needs more information.
               </p>
             </li>
           </ul>
@@ -127,7 +127,7 @@ export default async function Home() {
         <Section
           id="sources"
           title="Where answers come from"
-          rule={<p>Adey answers only from what you give it, and shows the exact passage it used.</p>}
+          rule={<p>Explore the sample files behind the demo answers.</p>}
         >
           <SourceGrid />
         </Section>
@@ -144,17 +144,16 @@ export default async function Home() {
               id="inbox-title"
               className="max-w-[16ch] text-balance text-4xl font-extrabold leading-[1.05] tracking-[-0.03em] lg:text-5xl"
             >
-              See what customers ask, and what Adey missed
+              See what customers ask
             </h2>
             <p className="mt-6 max-w-[46ch] text-lg text-adey-seed/80">
-              Every conversation lands in one inbox. Questions your files didn’t cover are grouped, so you know
-              exactly which document to add next.
+              Read recent messages in your dashboard. If a customer needs a personal reply, take over the conversation.
             </p>
             <ul className="mt-7 space-y-3.5 text-lg">
               {[
-                "Read any chat and take it over",
+                "Switch back to AI replies when you’re ready",
                 "Test answers before your site goes live",
-                "Match the widget to your brand colours",
+                "Choose a colour theme for the widget",
               ].map((point) => (
                 <li key={point} className="flex gap-3">
                   <Check aria-hidden className="mt-0.5 h-6 w-6 shrink-0 text-adey-highland" strokeWidth={2.2} />
@@ -167,7 +166,7 @@ export default async function Home() {
           <div data-ui className="reveal space-y-4 rounded-[1.25rem] bg-adey-meadow p-6">
             <div className="overflow-hidden rounded-2xl bg-adey-paper">
               <p className="flex justify-between border-b border-adey-mist px-5 py-3.5 font-bold">
-                Conversations <span className="text-sm font-medium text-adey-seed/80">Today</span>
+                Example chats <span className="text-sm font-medium text-adey-seed/80">Today</span>
               </p>
               <ul className="divide-y divide-adey-meadow text-sm">
                 {INBOX.map(({ question, status }) => (
@@ -176,9 +175,8 @@ export default async function Home() {
                     <span
                       className={cn(
                         "shrink-0 font-medium",
-                        status === "Answered" && "text-adey-highland",
-                        status === "With Maya" && "rounded-control bg-adey-petal px-2",
-                        status === "Not in your files" && "text-adey-alert",
+                        status === "AI handling" && "text-adey-highland",
+                        status === "You’re responding" && "rounded-control bg-adey-petal px-2",
                       )}
                     >
                       {status}
@@ -189,11 +187,11 @@ export default async function Home() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-adey-paper p-5">
               <div>
-                <p className="font-bold">Asked 6 times, not covered</p>
-                <p className="mt-1 text-sm text-adey-seed/80">International shipping</p>
+                <p className="font-bold">Can I exchange a gift?</p>
+                <p className="mt-1 text-sm text-adey-seed/80">You’re responding</p>
               </div>
               <span className="inline-flex min-h-11 items-center rounded-control bg-adey-highland px-4 text-sm font-bold text-adey-paper">
-                Add a document
+                Send reply
               </span>
             </div>
           </div>
@@ -204,7 +202,7 @@ export default async function Home() {
         <Section
           id="setup"
           title="Live on your site in three steps"
-          rule={<p>No code until the last step, and then it’s two lines.</p>}
+          rule={<p>Create your assistant in the dashboard, then follow the Integration Guide.</p>}
         >
           <SetupSequence />
         </Section>

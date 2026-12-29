@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import ChatBubble from "../brand/ChatBubble";
-import SourceChip from "../brand/SourceChip";
 import { chip } from "../brand/Button";
 import AdeyMascot from "./AdeyMascot";
 
@@ -10,42 +9,29 @@ type Exchange = {
   label: string;
   question: string;
   answer: string;
-  // targetId points at the matching row in "Where answers come from"
-  source?: { fileName: string; page?: number; targetId: string };
 };
 
-// One question per thing Adey can do: documents, your API, your calendar, your team
 const EXCHANGES: Exchange[] = [
   {
     label: "Return a laptop",
     question: "Can I return a laptop I already opened?",
     answer:
-      "Yes, within 14 days of delivery. Opened items are exchanged rather than refunded, so bring the charger and anything else that came in the box.",
-    source: {
-      fileName: "returns-policy.pdf",
-      page: 2,
-      targetId: "source-documents",
-    },
+      "You can exchange it within 14 days of delivery. Bring the charger and all the original accessories.",
   },
   {
-    label: "Track an order",
-    question: "Where is my order? It's 4471.",
-    answer:
-      "Order 4471 left our warehouse this morning. It should reach you by 17:00 today.",
-    source: { fileName: "your order system", targetId: "source-systems" },
+    label: "Delivery costs",
+    question: "How much is delivery?",
+    answer: "Standard delivery costs $5. Spend $50 or more and it’s free.",
   },
   {
-    label: "Book a repair",
-    question: "Can I bring my phone in for repair on Thursday?",
-    answer:
-      "Thursday at 10:00 is free at our store. I've booked it and sent the invitation to your email.",
-    source: { fileName: "repairs calendar", targetId: "source-calendar" },
+    label: "Opening hours",
+    question: "Are you open on Saturday?",
+    answer: "Yes, we’re open from 10:00 to 16:00 on Saturdays.",
   },
   {
-    label: "Talk to a person",
-    question: "Can I talk to a person, please?",
-    answer:
-      "Of course. Maya from our support team has this conversation and will reply here, usually within 5 minutes.",
+    label: "Exchange a gift",
+    question: "Can I exchange a gift?",
+    answer: "Yes. Bring the gift receipt and the unused item to the shop within 30 days.",
   },
 ];
 
@@ -92,7 +78,7 @@ export default function HeroDemo({ children }: { children: React.ReactNode }) {
       <AdeyMascot mood={phase === "thinking" || phase === "answering" ? phase : "idle"} />
       <div>{children}</div>
 
-      {/* A chat widget as customers see it */}
+      {/* Sample conversation */}
       <div className="relative mx-auto w-full max-w-[26rem]">
         <div
           data-ui
@@ -106,11 +92,11 @@ export default function HeroDemo({ children }: { children: React.ReactNode }) {
             </span>
             <span className="flex items-center gap-1.5 text-sm font-medium text-adey-highland">
               <span aria-hidden className="h-2 w-2 rounded-full bg-adey-highland" />
-              Online
+              Example chat
             </span>
           </div>
 
-          {/* Fits the longest answer (measured: 272px on a phone, 224px wider), so the card never jumps */}
+          {/* Reserve space so the card stays still between questions */}
           <div aria-live="polite" className="min-h-[17rem] px-5 py-3 sm:min-h-[14.5rem]">
             {phase === "waiting" && leaving ? (
               <div
@@ -189,13 +175,6 @@ function Conversation({
           >
             {exchange.answer}
           </ChatBubble>
-          {exchange.source && (
-            <SourceChip
-              fileName={exchange.source.fileName}
-              page={exchange.source.page}
-              targetId={exchange.source.targetId}
-            />
-          )}
         </div>
       )}
     </div>
