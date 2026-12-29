@@ -14,21 +14,17 @@ import { Button } from "@/components/ui/button";
 
 type PropTypes = {
   error?: string;
-  openModal?: boolean;
-  setOpenModal?: (value: boolean) => void;
   form: ResourceFormType;
   updateForm: (value: ResourceFormType) => void;
-  saveChanges: (value: string) => void;
-  edit: string;
+  saveChanges: () => void;
 };
 const ResourceForm = ({
   error,
   form,
   updateForm,
   saveChanges,
-  edit,
 }: PropTypes) => {
-  const canSave = form.name.trim() && (edit || form.document);
+  const canSave = form.name.trim() && form.document;
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) {
@@ -39,7 +35,7 @@ const ResourceForm = ({
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{edit ? "Edit" : "Add"} Resource</DialogTitle>
+        <DialogTitle>Add Resource</DialogTitle>
       </DialogHeader>
 
       <div className="grid w-full max-w-sm items-center gap-1.5">
@@ -65,8 +61,8 @@ const ResourceForm = ({
       </div>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <DialogFooter>
-        <Button disabled={!canSave} onClick={() => saveChanges(edit)}>
-          {edit ? "Update" : "Create"} resource
+        <Button disabled={!canSave} onClick={saveChanges}>
+          Create resource
         </Button>
       </DialogFooter>
     </DialogContent>

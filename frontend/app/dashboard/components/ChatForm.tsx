@@ -32,18 +32,33 @@ const ChatFormSchema = z.object({
   characters: z.string().optional(),
   role: z.string().optional(),
   businessName: z.string().trim().min(1, "Enter your business name"),
-  urls: z.string().refine(
-    (value) => !value.trim() || value.split(",").every((entry) => {
+  urls: z.string().transform((value, ctx) => {
+    const urls = new Set<string>();
+    if (!value.trim()) return [];
+    for (const entry of value.split(/,\s+|,(?=https?:\/\/)/i)) {
+      const address = entry.trim();
       try {
-        const url = new URL(entry.trim());
-        return ["https:", "http:"].includes(url.protocol) &&
-          url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+        const url = new URL(address);
+        if (!/^https?:\/\//i.test(address) || /\s/.test(address) || url.username || url.password) {
+          throw new Error();
+        }
+        if (["/", "/*"].includes(url.pathname) && !url.search && !url.hash) {
+          // The socket checks the origin and the live widget matches the full page URL.
+          urls.add(url.origin + "/");
+          urls.add(url.origin + "/*");
+        } else {
+          urls.add(address);
+        }
       } catch {
-        return false;
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Enter site addresses like https://example.com/ separated by commas.",
+        });
+        return z.NEVER;
       }
-    }),
-    "Enter site addresses like https://example.com/ separated by commas."
-  ),
+    }
+    return Array.from(urls);
+  }),
   description: z.string().trim().min(1, "Enter your business description"),
   avatar: z.string().optional(),
 });
@@ -61,8 +76,9 @@ const ChatForm = ({
     control,
     setValue,
     setError,
+    trigger,
     formState: { errors, isValid, isSubmitting },
-  } = useForm<ChatFormValues>({
+  } = useForm<z.input<typeof ChatFormSchema>, unknown, ChatFormValues>({
     resolver: zodResolver(ChatFormSchema),
     mode: "onChange",
   });
@@ -77,18 +93,22 @@ const ChatForm = ({
           ? data.characters.split(",").map((char) => char.trim())
           : [],
         business_name: data.businessName,
-        allowed_urls: data.urls.trim()
-          ? data.urls.split(",").map((url) => new URL(url.trim()).origin + "/")
-          : [],
+        allowed_urls: data.urls,
         business_description: data.description,
         assistant_picture_data: data.avatar ?? "",
       });
     } catch (error) {
-      const status = isAxiosError(error) && error.response?.status;
+      const response = isAxiosError(error) ? error.response : undefined;
+      if (response?.data?.allowed_urls) {
+        setError("urls", {
+          message: "Check each website address, including https:// and the domain.",
+        });
+        return;
+      }
       setError("root", {
-        message: status === 403
+        message: response?.status === 403
           ? "You do not have permission to save this bot. Check your account."
-          : status === 400
+          : response?.status === 400
             ? "Check your bot name, website addresses and image, then try again."
             : "Could not save your bot. Check your connection and try again.",
       });
@@ -96,7 +116,12 @@ const ChatForm = ({
   };
 
   return (
-    <DialogContent className="max-w-xl max-h-[90vh] p-0 overflow-y-auto">
+    <DialogContent
+      className="max-w-xl max-h-[90vh] p-0 overflow-y-auto"
+      onOpenAutoFocus={() => {
+        if (edit) void trigger();
+      }}
+    >
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}

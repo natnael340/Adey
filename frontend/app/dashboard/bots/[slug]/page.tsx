@@ -38,7 +38,7 @@ const BotDetailPage = async ({ params: { slug } }: PropType) => {
         <EmbedInstruction identifier={chat.identifier} />
         <AllowedURLList />
 
-        {chat.available_tools.length > 0 && (
+        {(chat.tools.length > 0 || chat.available_tools.length > 0) && (
           <div className="bg-white rounded-2xl border border-slate-200/60 overflow-hidden">
             <Tools initialData={chat.resources} tools={chat.tools} available={chat.available_tools} />
           </div>

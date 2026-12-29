@@ -6,8 +6,9 @@ export default function EmbedInstruction({ identifier }: { identifier: string })
       <h2 className="text-lg font-semibold text-slate-900">Add chat to your website</h2>
       <p>
         <strong>1. Allow your website.</strong> Choose Edit Bot above. Under Allowed URLs,
-        enter your website address, including https:// and the final slash (for example,
-        https://www.example.com/). Choose Update Bot. If you see Build Bot, click it.
+        enter your website address once, for example https://www.example.com.
+        Choose Update Bot. Adey saves two entries to cover the home page and all other pages.
+        If you see Build Bot, click it.
       </p>
       <p>
         <strong>2. Open your website editor.</strong> Look for Custom Code in site settings.
@@ -26,7 +27,8 @@ export default function EmbedInstruction({ identifier }: { identifier: string })
       <Code code={`<script type="module" crossorigin src="https://s3.us-east-2.amazonaws.com/app.adeychatbot/static/chatbots/index.js"></script>`} />
       <p>
         <strong>5. Publish and test.</strong> Save and publish your website. Open it in a
-        private browser window, click the chat bubble and send a test message.
+        private browser window. Check the chat bubble on your home page and another
+        page, such as About, and send a test message.
         If chat does not work, check that the address in Allowed URLs matches the live
         site (including www if present) and that all three lines are in place.
       </p>

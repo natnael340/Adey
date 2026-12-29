@@ -339,7 +339,7 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
 
     def get_available_tools(self, obj):
-        tools = AgentTool.objects.filter(is_active=True, tool_type=AgentTool.ToolTypeChoices.RAG)
+        tools = AgentTool.objects.filter(tool_type=AgentTool.ToolTypeChoices.RAG)
         return AgentToolSerializer(tools, many=True).data
 
     class Meta:

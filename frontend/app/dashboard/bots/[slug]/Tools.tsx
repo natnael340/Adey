@@ -27,16 +27,14 @@ type ParamType = {
   available: ToolType[];
 };
 
-function Tools({ initialData, tools: agent_tools, available }: ParamType) {
+function Tools({ initialData, tools: attachedTools, available }: ParamType) {
   let { api, identifier } = useContext(Context);
 
   const [resourceForm, setResourceForm] = useState<ResourceFormType>({
     name: "",
     document: "",
   });
-  const [tools, setTools] = useState<ToolType[]>(
-    agent_tools.filter((tool) => available.some((item) => item.slug === tool.slug))
-  );
+  const [tools, setTools] = useState<ToolType[]>(attachedTools);
   const [error, setError] = useState("");
   const [resources, setResources] = useState<ResourceType[]>(initialData);
   const [resourceFormModal, setResourceFormModal] = useState(false);
@@ -116,7 +114,6 @@ function Tools({ initialData, tools: agent_tools, available }: ParamType) {
         form={resourceForm}
         error={error}
         saveChanges={createResource}
-        edit=""
       />
 
       {/* Header */}

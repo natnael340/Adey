@@ -1,8 +1,9 @@
 """Run with verify-adey scripts on PYTHONPATH, before auth_reset.py and with --bot after bots_create.py."""
 
 import sys
+from fnmatch import fnmatchcase
 
-from pw import WEB, expect, login, proof, run
+from pw import WEB, api_get, api_login, expect, login, proof, run
 
 
 def test_new_account(page, out):
@@ -61,7 +62,7 @@ def test_install(page, out):
         assert tag in page.evaluate("navigator.clipboard.readText()")
     page.get_by_role("button", name="Edit Bot").click()
     page.locator("#urls").fill("invalid")
-    expect(page.get_by_role("dialog")).to_contain_text("https://example.com/")
+    expect(dialog.get_by_role("alert")).to_contain_text("https://example.com/")
     update = page.get_by_role("button", name="Update Bot")
     expect(update).to_be_disabled()
     page.locator("#urls").fill("https://example.com")
@@ -69,7 +70,32 @@ def test_install(page, out):
     expect(page.get_by_role("dialog")).to_be_hidden()
     page.reload()
     expect(site).to_be_visible()
+    expect(page.get_by_text("https://example.com/*", exact=True)).to_be_visible()
+    slug = detail.rsplit("/", 1)[-1]
+    saved = api_get(f"rag/chats/{slug}/", api_login())["allowed_urls"]
+    assert "https://example.com/" in saved
+    for path in ("/about/", "/?utm_source=x"):
+        assert any(fnmatchcase("https://example.com" + path, rule) for rule in saved)
     proof(page, out, "saved-site")
+
+    edit = page.get_by_role("button", name="Edit Bot")
+    edit.click()
+    urls = page.locator("#urls")
+    expect(urls).to_have_value("https://example.com/, https://example.com/*")
+    urls.fill(urls.input_value() + ", https://example.com/help/")
+    update.click()
+    expect(dialog).to_be_hidden()
+    page.reload()
+    edit.click()
+    page.locator("#description").fill("Updated business description.")
+    expect(update).to_be_enabled()
+    update.click()
+    expect(dialog).to_be_hidden()
+    page.reload()
+    expect(site).to_be_visible()
+    expect(page.get_by_text("https://example.com/*", exact=True)).to_be_visible()
+    expect(page.get_by_text("https://example.com/help/", exact=True)).to_be_visible()
+    expect(page.get_by_text("Updated business description.", exact=True)).to_be_visible()
 
 
 if __name__ == "__main__":
