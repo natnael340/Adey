@@ -6,6 +6,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -72,6 +73,7 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
   const [resources, setResources] = useState<ResourceType[]>(initialData);
   const [resourceEdit, setResourceEdit] = useState<string>("");
   const [resourceFormModal, setResourceFormModal] = useState(false);
+  const [error, setError] = useState("");
 
   const fetchResources = async (_api: Api) => {
     try {
@@ -91,6 +93,7 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
 
   const createResource = async (resource_slug: string) => {
     if (api) {
+      setError("");
       try {
         if (resource_slug) {
           await api.update_resource(identifier, resource_slug, resourceForm);
@@ -100,6 +103,7 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
         await fetchResources(api);
       } catch (error) {
         console.error(error);
+        setError("Couldn't save the resource. Please try again.");
       }
     }
   };
@@ -117,10 +121,29 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
     }
   };
 
-  const popUpEditResourceForm = (resource_slug: string, name: string) => {
+  const markInternal = async (resource_slug: string) => {
+    if (api) {
+      setError("");
+      try {
+        await api.update_resource(identifier, resource_slug, {
+          is_internal: true,
+        });
+        await fetchResources(api);
+      } catch (error) {
+        console.error(error);
+        setError("Couldn't mark it as internal. Please try again.");
+      }
+    }
+  };
+
+  const popUpEditResourceForm = (resource: ResourceType) => {
     setResourceFormModal(true);
-    setResourceEdit(resource_slug);
-    setResourceForm({ ...resourceForm, name: name });
+    setResourceEdit(resource.slug);
+    setResourceForm({
+      ...resourceForm,
+      name: resource.name,
+      is_internal: resource.is_internal,
+    });
   };
 
   const onFormClose = (open: boolean) => {
@@ -286,6 +309,11 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                       </AccordionTrigger>
                       <AccordionContent className="px-4 pb-4">
                         <div className="space-y-2">
+                          {error && (
+                            <p role="alert" className="text-sm text-red-600">
+                              {error}
+                            </p>
+                          )}
                           {resources.length === 0 ? (
                             <p className="text-sm text-slate-400 py-2">
                               No resources added yet
@@ -294,8 +322,9 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                             resources.map((resource, index) => (
                               <div
                                 key={index}
-                                className="flex items-center justify-between p-3 bg-slate-50 rounded-lg"
+                                className="p-3 bg-slate-50 rounded-lg"
                               >
+                              <div className="flex items-center justify-between">
                                 <a
                                   href={resource.document}
                                   target="_blank"
@@ -306,6 +335,9 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                                   <span className="truncate">
                                     {resource.name}
                                   </span>
+                                  {resource.is_internal && (
+                                    <Badge variant="secondary">Internal</Badge>
+                                  )}
                                 </a>
                                 <div className="flex items-center gap-1 shrink-0">
                                   <DialogTrigger asChild>
@@ -314,10 +346,7 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                                       size="sm"
                                       className="h-8 w-8 p-0 text-slate-400 hover:text-slate-600"
                                       onClick={() =>
-                                        popUpEditResourceForm(
-                                          resource.slug,
-                                          resource.name
-                                        )
+                                        popUpEditResourceForm(resource)
                                       }
                                     >
                                       <Pencil className="h-3.5 w-3.5" />
@@ -334,6 +363,29 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
                                 </div>
+                              </div>
+                              {!resource.is_internal &&
+                                resource.internal_hint && (
+                                  <div
+                                    role="alert"
+                                    className="mt-2 flex items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                                  >
+                                    <span>
+                                      This looks internal: it contains “
+                                      {resource.internal_hint}”. Customers can
+                                      get answers from it.
+                                    </span>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() =>
+                                        markInternal(resource.slug)
+                                      }
+                                    >
+                                      Mark as internal
+                                    </Button>
+                                  </div>
+                                )}
                               </div>
                             ))
                           )}

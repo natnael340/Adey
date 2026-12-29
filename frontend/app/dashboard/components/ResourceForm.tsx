@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 type PropTypes = {
@@ -178,6 +179,24 @@ const ResourceForm = ({
           />
         </div>
       )}
+
+      <div className="flex w-full max-w-sm items-start gap-2">
+        <Checkbox
+          id="resource_internal"
+          className="mt-0.5"
+          checked={!!form.is_internal}
+          onCheckedChange={(checked) =>
+            updateForm({ ...form, is_internal: checked === true })
+          }
+        />
+        <div className="space-y-1">
+          <Label htmlFor="resource_internal">Internal document</Label>
+          <p className="text-xs text-slate-500">
+            Never used in customer answers. To hide only part of a file, put
+            that part between [internal] and [/internal] before you upload it.
+          </p>
+        </div>
+      </div>
 
       <DialogFooter>
         <DialogClose asChild>

@@ -58,6 +58,7 @@ export type ChatFormType = {
 export type ResourceFormType = {
   name: string;
   document: string | File;
+  is_internal?: boolean;
 };
 
 export type ResourceType = {
@@ -65,6 +66,8 @@ export type ResourceType = {
   slug: string;
   document: string;
   document_type: string;
+  is_internal: boolean;
+  internal_hint: string;
 };
 export type ResourceDataTypeWithPagination = {
   count: number;

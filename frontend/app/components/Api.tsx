@@ -145,6 +145,7 @@ class Api {
     });
     form.append("name", resource_form.name);
     form.append("document", resource_form.document);
+    form.append("is_internal", String(!!resource_form.is_internal));
 
     const { data } = await this.axios.post<ResourceFormType>(
       `rag/${chat_slug}/resource/`,
@@ -163,24 +164,14 @@ class Api {
   async update_resource(
     chat_slug: string,
     resource_slug: string,
-    resource_form: ResourceFormType
+    resource_form: Partial<ResourceFormType>
   ) {
-    if (resource_form.document) {
-      const form = new FormData();
-      form.append("name", resource_form.name);
-      form.append("document", resource_form.document);
-      const { data } = await this.axios.post<ResourceFormType>(
-        `rag/${chat_slug}/resource/${resource_slug}/`,
-        form
-      );
-      return data;
-    } else {
-      const { data } = await this.axios.patch<ResourceFormType>(
-        `rag/${chat_slug}/resource/${resource_slug}/`,
-        { name: resource_form.name }
-      );
-      return data;
-    }
+    const { document, ...fields } = resource_form;
+    const { data } = await this.axios.patchForm<ResourceFormType>(
+      `rag/${chat_slug}/resource/${resource_slug}/`,
+      document ? { ...fields, document } : fields
+    );
+    return data;
   }
 
   async remove_resource(chat_slug: string, resource_slug: string) {
