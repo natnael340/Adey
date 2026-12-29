@@ -98,6 +98,22 @@ def send_pwd_email(to_email: str, url: str) -> None:
     )
 
 
+def send_person_email(to_email: str, url: str, body: str) -> None:
+    context = {
+        "email_verification_url": url,
+        "title": "A customer is waiting for a person",
+        "body": body,
+        "btn_txt": "Open the conversation",
+    }
+    send_mail(
+        context["title"],
+        render_to_string("email_template.txt", context),
+        settings.DEFAULT_FROM_EMAIL,
+        [to_email],
+        html_message=render_to_string("email_template.html", context),
+    )
+
+
 def send_email_verification_email(user, request):
     token = account_activation_token.make_token(user)
 
