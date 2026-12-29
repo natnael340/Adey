@@ -11,6 +11,9 @@ from adey_apps.rag.serializers import SessionMessageSerializer
 logger = logging.getLogger(__name__)
 
 CHANNEL_TIMEOUT = 2
+# Set by adey.asgi. Sync middleware gives each HTTP request a loop of its own, and channels-rabbitmq only works on one.
+# shortcut: Celery and management commands have no server loop, so pushing from them needs a fix first.
+server_loop: asyncio.AbstractEventLoop | None = None
 _pending: set[asyncio.Task] = set()  # asyncio only keeps weak references to running tasks
 
 
@@ -60,7 +63,11 @@ def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) 
 
 
 def _push(group: str, frame: dict) -> None:
-    async_to_sync(channel_call)("group_send", group, {"type": "conversation.message", "frame": frame})
+    args = ("group_send", group, {"type": "conversation.message", "frame": frame})
+    if server_loop and server_loop.is_running():
+        asyncio.run_coroutine_threadsafe(channel_call(*args), server_loop).result()
+    else:
+        async_to_sync(channel_call)(*args)
 
 
 async def channel_call(method: str, *args) -> bool:

@@ -1,11 +1,14 @@
 import asyncio
 import time
 
+import httpx
 import pytest
 from asgiref.sync import async_to_sync
 from channels.layers import InMemoryChannelLayer, get_channel_layer
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.tokens import AccessToken
 
+from adey.asgi import application
 from adey_apps.rag import handoff
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
@@ -148,5 +151,36 @@ def test_reply_does_not_wait_for_another_customers_answer(owned_chat, mocker):
             assert (await waiting.receive_json_from(timeout=3))["message"] == "hi"
             assert time.monotonic() - started < 0.8
             assert (await busy.receive_json_from(timeout=3))["message"] == "slow answer"
+
+    async_to_sync(scenario)()
+
+
+class LoopBoundLayer(InMemoryChannelLayer):
+    """Like channels-rabbitmq, belongs to the event loop it was first used on."""
+
+    def __init__(self):
+        super().__init__()
+        self.loop = None
+        self.sent = []
+
+    async def group_send(self, group, message):
+        self.loop = self.loop or asyncio.get_running_loop()
+        assert asyncio.get_running_loop() is self.loop, "different event loop"
+        self.sent.append(message["frame"]["type"])
+
+
+def test_pushes_from_http_requests_run_on_the_server_loop(owned_chat, user_with_password, mocker):
+    layer = LoopBoundLayer()
+    mocker.patch("adey_apps.rag.handoff.get_channel_layer", return_value=layer)
+    headers = {"Authorization": f"Bearer {AccessToken.for_user(user_with_password)}"}
+    url = f"/api/v1/rag/{owned_chat.slug}/a/handoff/"
+
+    async def scenario():
+        # the real application: its sync middleware gives every request a loop of its own
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
+            assert (await client.post(url, json={"is_handoff": True}, headers=headers)).status_code == 200
+            assert (await client.post(url + "reply/", json={"message": "hi"}, headers=headers)).status_code == 201
+        assert layer.loop is asyncio.get_running_loop()
+        assert layer.sent == ["handoff", "message", "message", "message", "message"]
 
     async_to_sync(scenario)()
