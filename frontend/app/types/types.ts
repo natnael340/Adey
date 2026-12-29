@@ -107,6 +107,7 @@ export type ProfileType = {
 export type MessageType = {
   message: string;
   message_type: string;
+  sender?: string;
   seen: boolean;
 };
 

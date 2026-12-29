@@ -92,11 +92,12 @@ const ChatBox = ({ chat_id: CHAT_ID }: PropType) => {
         const data = JSON.parse(e.data);
         setThinking(false);
         if (data.type === "message") {
-          setMessages([
-            ...messages,
+          setMessages((prev) => [
+            ...prev,
             {
               message: data.message,
               message_type: AI,
+              sender: data.sender ?? AI,
               seen: showChatBot,
             },
           ]);
@@ -147,6 +148,7 @@ const ChatBox = ({ chat_id: CHAT_ID }: PropType) => {
         const msgs = data.messages.map((msg: MessageType) => ({
           message: msg.message,
           message_type: msg.message_type,
+          sender: msg.sender,
           seen: showChatBot,
         }));
 
@@ -175,7 +177,7 @@ const ChatBox = ({ chat_id: CHAT_ID }: PropType) => {
       message_type: HUMAN,
       seen: true,
     };
-    setMessages([...messages, d]);
+    setMessages((prev) => [...prev, d]);
     setMessage("");
     setThinking(true);
   };
@@ -246,6 +248,7 @@ const ChatBox = ({ chat_id: CHAT_ID }: PropType) => {
               key={`message_${idx}`}
               message={message.message}
               message_type={message.message_type}
+              sender={message.sender}
               textColor={
                 message.message_type == AI
                   ? chatBoxConfig.chatBox.assistantChatTextColor
