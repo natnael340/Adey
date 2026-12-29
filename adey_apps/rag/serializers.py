@@ -405,15 +405,11 @@ class ChatBotSerializer(serializers.Serializer):
     intro_text = serializers.CharField(read_only=True)
     language = serializers.CharField(source="widget_language", read_only=True)
     position = serializers.CharField(source="widget_position", read_only=True)
-    session_id = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Chat
-        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position", "session_id")
+        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position")
         read_only_fields = fields
-
-    def get_session_id(self, obj):
-        return self.context["session_id"]
 
     def get_messages(self, obj):
         messages = obj.message_set.filter(session_id=self.context["session_id"]).order_by("created")

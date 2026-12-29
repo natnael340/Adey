@@ -6,14 +6,23 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BUCKET=s3://app.adeychatbot/static/chatbots
+bucket=app.adeychatbot
+prefix=static/chatbots
+BUCKET=s3://$bucket/$prefix
 PUBLIC=https://s3.us-east-2.amazonaws.com/app.adeychatbot/static/chatbots
 
 die() { echo "release: $*" >&2; exit 1; }
 
-upload() { # upload <dir> <S3 prefix> <cache-control>
-  aws s3 cp "$1/index.css" "$2/index.css" --content-type text/css --cache-control "$3"
-  aws s3 cp "$1/index.js" "$2/index.js" --content-type text/javascript --cache-control "$3"
+put_once() {
+  aws s3api put-object --bucket "$bucket" --key "$prefix/$version/$1" --if-none-match '*' \
+    --body "$2" --content-type "$3" --cache-control "$4"
+}
+
+archive() {
+  # An interrupted upload can resume only with identical bytes.
+  put_once "$1" "dist/$1" "$2" "public, max-age=31536000, immutable" ||
+    curl -sf "$PUBLIC/$version/$1" | cmp - "dist/$1" ||
+    die "cannot store $version/$1, bump the version if the build changed"
 }
 
 verify() { # what customers download is what we uploaded
@@ -21,7 +30,8 @@ verify() { # what customers download is what we uploaded
 }
 
 go_live() {
-  upload "$1" "$BUCKET" "public, max-age=300"
+  aws s3 cp "$1/index.css" "$BUCKET/index.css" --content-type text/css --cache-control "public, max-age=300"
+  aws s3 cp "$1/index.js" "$BUCKET/index.js" --content-type text/javascript --cache-control "public, max-age=300"
   verify "$1" "$PUBLIC" || die "the live files do not match the upload, check them now"
 }
 
@@ -42,9 +52,10 @@ case $(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC/$version/released") in
   *) die "cannot reach $PUBLIC" ;;
 esac
 
-upload dist "$BUCKET/$version" "public, max-age=31536000, immutable"
+archive index.css text/css
+archive index.js text/javascript
 verify dist "$PUBLIC/$version" || die "$version is not publicly readable, the live widget was not touched"
+# Reserve the version before touching live files so a later deploy cannot undo a rollback.
+put_once released package.json application/json no-cache
 go_live dist
-# last, so a release that failed half way runs again
-aws s3 cp package.json "$BUCKET/$version/released" --content-type application/json
 echo "release: $version is live"

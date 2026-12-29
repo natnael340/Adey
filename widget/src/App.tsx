@@ -151,7 +151,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
               {error}
             </div>
           )}
-          <div class="composer">
+          <div key="composer" class="composer">
             <textarea
               ref={input}
               rows={1}

@@ -145,10 +145,17 @@ test("counts replies that arrive while closed and marks them seen when opened", 
   await waitFor(() => expect(socket().sent).toEqual([{ type: "instruction", action: "message_seen" }]));
 });
 
-test("shows server errors", async () => {
-  const { ui } = await openChat();
+test("keeps the composer focused when a server error appears and clears", async () => {
+  const { ui, input } = await openChat();
+  const root = host()!.shadowRoot!;
+  input.focus();
   socket().push({ type: "error", message: "Server error!" });
   expect((await ui.findByRole("alert")).textContent).toBe("Server error!");
+  expect(root.activeElement).toBe(input);
+
+  await type(input, "Retry");
+  expect(ui.queryByRole("alert")).toBeNull();
+  expect(root.activeElement).toBe(input);
 });
 
 test("uses the assistant's language and position", async () => {

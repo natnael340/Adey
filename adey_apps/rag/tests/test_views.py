@@ -220,13 +220,19 @@ def test_widget_session_id_brings_back_the_conversation_without_a_cookie(widget_
     assert [m["message"] for m in response.data["messages"]] == ["mine"]
 
 
-def test_cookie_session_still_works(widget_get, client, chat):
+def test_query_session_takes_precedence_over_cookie(widget_get, client):
+    client.cookies["user_session_id"] = "from-cookie"
+    assert widget_get(session_id=SESSION).data["session_id"] == SESSION
+
+
+@pytest.mark.parametrize("params", [{}, {"session_id": "../x"}])
+def test_cookie_session_loads_history_without_exposing_id(widget_get, client, chat, params):
     Message.objects.create(chat=chat, session_id="from-cookie", message="mine", message_type="HUMAN")
     client.cookies["user_session_id"] = "from-cookie"
 
-    response = widget_get()
+    response = widget_get(**params)
 
-    assert response.data["session_id"] == "from-cookie"
+    assert "session_id" not in response.data
     assert len(response.data["messages"]) == 1
 
 

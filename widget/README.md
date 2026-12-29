@@ -32,7 +32,8 @@ npm run build
 Browsers keep the live files for five minutes, so every site has the new version soon after. To see which version a
 site runs, look at `<adey-widget data-version="...">` on the page.
 
-To go back, run `./release.sh 1.0.0` with AWS credentials that can write to `static/chatbots/`.
+Once the version is reserved, CI skips it even if the live copy or check failed. To retry that copy or
+to go back, run `./release.sh 1.0.0` with AWS credentials that can write to `static/chatbots/`.
 
 CI needs the secrets `WIDGET_AWS_ACCESS_KEY_ID` and `WIDGET_AWS_SECRET_ACCESS_KEY` for a user that may only
 `s3:PutObject` on `app.adeychatbot/static/chatbots/*`.
