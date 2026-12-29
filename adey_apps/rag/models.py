@@ -113,6 +113,7 @@ class Message(BaseModel):
     message_type = models.CharField("Message type", choices=MessageTypeChoices.choices, default=MessageTypeChoices.AI)
     chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
     seen = models.BooleanField(default=False) 
+    unanswered = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"{self.username} - {self.session_id}"

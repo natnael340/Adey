@@ -10,10 +10,10 @@ from django.conf import settings
 from django.utils.timezone import now
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from adey_apps.rag.passes import answer
+from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
-from adey_apps.rag.person_request import owner_group
+from adey_apps.rag.person_request import note_failure, owner_group
 from adey_apps.rag.serializers import SessionMessageSerializer
 from adey_apps.adey_commons.permissions import has_chat_request_permission
 from adey_apps.rag.utils import key_value_to_dict
@@ -129,21 +129,27 @@ class ChatConsumer(JsonWebsocketConsumer):
                 result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:
                 logger.error(e.__str__())
+                result = None
+            if is_handed_off(self.chat, self.session_id):
+                return
+            if result is None or result.refused:
+                person_reply = note_failure(question)
+                if person_reply:
+                    result = PassResult(person_reply)
+            if result is None:
                 self.send_json({
                     "type": "error",
                     "message": "Server error!",
                 })
-            else:
-                if is_handed_off(self.chat, self.session_id):
-                    return
-                save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
+                return
+            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
 
-                self.send_json({
-                    "type": "message",
-                    "message_type": MessageTypeChoices.AI,
-                    "message": result.answer,
-                    "sources": result.sources,
-                })
+            self.send_json({
+                "type": "message",
+                "message_type": MessageTypeChoices.AI,
+                "message": result.answer,
+                "sources": result.sources,
+            })
         elif content["type"] == "instruction":
             if content["action"] == "message_seen":
                 Message.objects.filter(

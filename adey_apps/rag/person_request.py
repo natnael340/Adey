@@ -5,7 +5,7 @@ from django.utils.timezone import now
 
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED, PERSON_REPLY_PREFIX
 from adey_apps.rag.handoff import _push, is_handed_off
-from adey_apps.rag.models import Chat, PersonRequest
+from adey_apps.rag.models import Chat, Message, MessageTypeChoices, PersonRequest, PersonRequestReason
 from adey_apps.rag.tasks import send_person_alert
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,18 @@ def request_person(chat: Chat, session_id: str, reason: str) -> str:
         return PERSON_CONTACT_SAVED
     chat.user.refresh_from_db(fields=["dashboard_seen_at"])
     return PERSON_REPLY_PREFIX.get(reason, "") + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)
+
+
+def note_failure(question: Message) -> str | None:
+    """Marks a question Adey couldn't answer. On the second in a row, alerts the owner and returns the reply."""
+    chat, session_id = question.chat, question.session_id
+    Message.objects.filter(pk=question.pk).update(unanswered=True)
+    previous = Message.objects.filter(
+        chat=chat, session_id=session_id, message_type=MessageTypeChoices.HUMAN, id__lt=question.pk
+    ).order_by("-id").first()
+    if previous and previous.unanswered and not recently_alerted(open_request(chat, session_id)):
+        return request_person(chat, session_id, PersonRequestReason.REPEATED_FAILURE)
+    return None
 
 
 def save_contact(chat: Chat, session_id: str, text: str) -> str:
