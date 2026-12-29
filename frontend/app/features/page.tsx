@@ -60,7 +60,7 @@ export default function Page() {
       title: "Conversation takeover",
       icon: <Megaphone size={24} />,
       description:
-        "Take over a conversation from your dashboard, reply yourself and switch back to AI replies.",
+        "Customers can ask for a person in chat. An email alert links you to the conversation so you can take over. If you’re offline, Adey asks for an email address or phone number.",
       bg: "bg-gradient-to-br from-red-200 to-red-100",
     },
   ];

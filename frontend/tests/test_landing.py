@@ -37,17 +37,20 @@ def test_public_claims():
     home = page_text("/")
     assert "take over" in home.lower()
     assert "Allowed URLs" in home and "subdomains" in home
+    assert "Waiting for a person" in home
+    assert "someone will join" in home and "nobody is available" in home
+    assert "clearly angry" in home and "twice in a row" in home
     for page in (home, page_text("/features")):
+        assert "ask for a person" in page
+        assert "email address or phone number" in page
+        assert "email alert" in page and "take over" in page.lower()
         for claim in (
             "Track an order",
-            "Talk to a person",
             "Book a repair",
             "Asked 6 times",
-            "offers a person",
             "Every answer links",
             "Paste two lines",
             "Appointment Scheduler",
-            "Auto-escalates",
             "API Retriever",
         ):
             assert claim not in page, claim

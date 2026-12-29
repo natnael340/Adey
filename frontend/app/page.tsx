@@ -50,15 +50,19 @@ const JOBS = [
 
 const INBOX = [
   { question: "Can I return a laptop I opened?", status: "AI handling" },
-  { question: "How much is delivery?", status: "AI handling" },
+  { question: "Can I talk to a person?", status: "Waiting for a person" },
   { question: "Can I exchange a gift?", status: "You’re responding" },
   { question: "Do you ship to Kenya?", status: "AI handling" },
 ];
 
 const FAQ = [
   {
+    q: "Can customers ask for a person?",
+    a: "Yes. If you’re online, Adey tells them the team has been notified and someone will join as soon as they can. If you’re offline, Adey says nobody is available right now. Either way, customers can leave an email address or phone number for you to follow up.",
+  },
+  {
     q: "What happens when Adey doesn’t know?",
-    a: "Adey can say it doesn’t have enough information. You can review the conversation, add a document and rebuild your assistant.",
+    a: "If Adey can’t help twice in a row, it alerts you. It can also alert you when a customer is clearly angry.",
   },
   { q: "Which files can I upload?", a: "PDF, CSV, Markdown, JSON, HTML and plain text." },
   {
@@ -147,7 +151,8 @@ export default async function Home() {
               See what customers ask
             </h2>
             <p className="mt-6 max-w-[46ch] text-lg text-adey-seed/80">
-              Read recent messages in your dashboard. If a customer needs a personal reply, take over the conversation.
+              When customers ask for a person, Adey flags the chat in Messages and sends you an email alert
+              with a link to the conversation. Open it to take over and reply.
             </p>
             <ul className="mt-7 space-y-3.5 text-lg">
               {[
@@ -176,6 +181,7 @@ export default async function Home() {
                       className={cn(
                         "shrink-0 font-medium",
                         status === "AI handling" && "text-adey-highland",
+                        status === "Waiting for a person" && "text-adey-alert",
                         status === "You’re responding" && "rounded-control bg-adey-petal px-2",
                       )}
                     >
