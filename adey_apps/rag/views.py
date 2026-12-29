@@ -4,7 +4,7 @@ import os
 from django.utils import timezone
 from django.http import Http404
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.db.models import Max
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -57,6 +57,7 @@ from adey_apps.rag.models import (
     AgentTool, 
     WidgetPreference,
     HumanHandOff,
+    PersonRequest,
 )
 from adey_apps.rag.tasks import get_rag_response
 from adey_apps.rag.utils import visitor_session_id
@@ -353,7 +354,11 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
                 .annotate(last_pk=Max('pk'))
                 .values_list('last_pk', flat=True)
         )
-        return Message.objects.filter(pk__in=latest_per_pair).order_by("-created").select_related('chat')
+        waiting = PersonRequest.objects.filter(chat=OuterRef("chat"), session_id=OuterRef("session_id"))
+        return (
+            Message.objects.filter(pk__in=latest_per_pair)
+            .annotate(waiting=Exists(waiting)).order_by("-created").select_related('chat')
+        )
     
     @action(detail=False, methods=["GET"], url_path=r"(?P<bot_slug>[^/.]+)/(?P<session_id>[^/.]+)")
     def message_by_session(self, request, *args, **kwargs):

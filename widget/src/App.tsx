@@ -22,7 +22,7 @@ const SendIcon = () => (
 
 export function App({ chatId, settings }: { chatId: string; settings: Settings }) {
   const [open, setOpen] = useState(false);
-  const [online, setOnline] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [unread, setUnread] = useState(settings.unread_messages_count);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
@@ -49,7 +49,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     }
   };
   const conversation = useMemo(
-    () => new Conversation(chatId, settings.session_id, (frame) => onFrame.current(frame), setOnline),
+    () => new Conversation(chatId, settings.session_id, (frame) => onFrame.current(frame), setConnected),
     []
   );
 
@@ -131,7 +131,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
             <div class="who">
               <div class="name">{settings.assistant_name}</div>
               <div class="status" role="status">
-                {online ? t.online : t.offline}
+                {connected ? t.connected : t.disconnected}
               </div>
             </div>
             <button type="button" class="close" aria-label={t.close} onClick={() => setOpen(false)}>
@@ -142,6 +142,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
             {messages.map(({ message, sender }, index) => (
               <div key={index} class={`message ${sender.toLowerCase()}`} dir="auto">
                 {sender === "HUMAN" && <span class="sr-only">{t.you} </span>}
+                {sender === "AGENT" && <bdi>{t.team} </bdi>}
                 {message}
               </div>
             ))}

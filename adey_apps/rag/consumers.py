@@ -7,14 +7,18 @@ from channels.consumer import SyncConsumer
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer, JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
+from django.conf import settings
+from django.utils.timezone import now
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from adey_apps.rag.passes import answer
+from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
+from adey_apps.rag.person_request import note_failure, owner_group
 from adey_apps.rag.serializers import SessionMessageSerializer
 from adey_apps.adey_commons.permissions import has_chat_request_permission, origin_allowed
 from adey_apps.rag.utils import key_value_to_dict, visitor_session_id
+from adey_apps.users.models import User
 import logging
 
 logger = logging.getLogger(__name__)
@@ -24,6 +28,7 @@ LOGIN_FAILED = 4401
 LOGIN_TIMED_OUT = 4408
 TRY_AGAIN_LATER = 4013  # autobahn, under Daphne, refuses to send 1013
 SNAPSHOT_SIZE = 100
+SEEN_INTERVAL = 60
 
 
 CONVERSATION_STAGE =  {
@@ -111,21 +116,27 @@ class ChatConsumer(JsonWebsocketConsumer):
                 result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:
                 logger.error(e.__str__())
+                result = None
+            if is_handed_off(self.chat, self.session_id):
+                return
+            if result is None or result.refused:
+                person_reply = note_failure(question)
+                if person_reply:
+                    result = PassResult(person_reply)
+            if result is None:
                 self.send_json({
                     "type": "error",
                     "message": "Server error!",
                 })
-            else:
-                if is_handed_off(self.chat, self.session_id):
-                    return
-                save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
+                return
+            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
 
-                self.send_json({
-                    "type": "message",
-                    "message_type": MessageTypeChoices.AI,
-                    "message": result.answer,
-                    "sources": result.sources,
-                })
+            self.send_json({
+                "type": "message",
+                "message_type": MessageTypeChoices.AI,
+                "message": result.answer,
+                "sources": result.sources,
+            })
         elif content["type"] == "instruction":
             if content["action"] == "message_seen":
                 Message.objects.filter(
@@ -137,6 +148,7 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
     """One socket per dashboard tab: log in with the first message, then subscribe to conversations."""
 
     user = None
+    seen_timer = None
 
     async def connect(self):
         self.subscriptions = set()
@@ -145,6 +157,8 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
 
     async def disconnect(self, code):
         self.login_timer.cancel()
+        if self.seen_timer:
+            self.seen_timer.cancel()
         for group in self.subscriptions:
             await channel_call("group_discard", group, self.channel_name)
 
@@ -175,7 +189,21 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
         except APIException:
             await self.close(code=LOGIN_FAILED)
             return
+        if self.seen_timer is None:
+            group = owner_group(self.user.pk)
+            self.subscriptions.add(group)
+            await channel_call("group_add", group, self.channel_name)
+            await self.mark_seen()
+            self.seen_timer = asyncio.create_task(self.keep_seen())
         await self.send_json({"type": "ready"})
+
+    async def keep_seen(self):
+        while True:
+            await asyncio.sleep(SEEN_INTERVAL)
+            try:
+                await self.mark_seen()
+            except Exception:
+                logger.exception("could not mark user %s as seen", self.user.pk)
 
     async def subscribe(self, chat, ref):
         group = agent_group(chat, ref["session_id"])
@@ -200,6 +228,10 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
     def authenticate(self, token):
         auth = JWTAuthentication()
         return auth.get_user(auth.get_validated_token(token))
+
+    @database_sync_to_async
+    def mark_seen(self):
+        User.objects.filter(pk=self.user.pk).update(dashboard_seen_at=now())
 
     @database_sync_to_async
     def find_chat(self, bot_slug, session_id):

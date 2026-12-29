@@ -19,6 +19,7 @@ class Source(TypedDict):
 class PassResult:
     answer: str
     sources: list[Source] = field(default_factory=list)
+    refused: bool = False
 
 
 def recent_history(

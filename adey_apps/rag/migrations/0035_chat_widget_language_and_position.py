@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rag', '0032_alter_message_message_type'),
+        ('rag', '0034_message_unanswered'),
     ]
 
     operations = [

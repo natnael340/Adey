@@ -126,6 +126,7 @@ class Message(BaseModel):
     message_type = models.CharField("Message type", choices=MessageTypeChoices.choices, default=MessageTypeChoices.AI)
     chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
     seen = models.BooleanField(default=False) 
+    unanswered = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"{self.username} - {self.session_id}"
@@ -215,3 +216,27 @@ class HumanHandOff(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.bot.slug} - {self.session_id} - {self.is_handoff}"
+
+
+class PersonRequestReason(models.TextChoices):
+    REQUESTED = "human_request", "Asked for a person"
+    ANGRY = "angry", "Angry"
+    REPEATED_FAILURE = "repeated_failure", "Repeated failure"
+
+
+class PersonRequest(BaseModel):
+    """A customer waiting for a person. The row exists only until someone takes over."""
+
+    chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
+    session_id = models.CharField("Session ID", max_length=256)
+    reason = models.CharField(max_length=32, choices=PersonRequestReason.choices)
+    contact = models.TextField(blank=True)
+    alerted_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("chat", "session_id"), name="unique_together_chat_and_waiting_session")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.chat} - {self.session_id} - {self.reason}"

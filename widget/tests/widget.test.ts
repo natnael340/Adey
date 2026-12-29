@@ -87,7 +87,7 @@ test("greets a new visitor at once and only connects when the chat is opened", a
 
   socket().accept();
   socket().push({ message_type: "AI", message: "Welcome!" });
-  await ui.findByText("Online");
+  await ui.findByText("Connected");
   expect(ui.getAllByText("Welcome!")).toHaveLength(1);
   // or it would count as unread on the next visit
   expect(socket().sent).toEqual([{ type: "instruction", action: "message_seen" }]);
@@ -122,11 +122,47 @@ test("delivers a message typed before the socket is ready, once", async () => {
   await ui.findByText("hello");
 });
 
+test("asks for a person and shows the wait, takeover and team reply", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  const request = "ሰው ማናገር እፈልጋለሁ";
+  await type(input, request);
+  expect(socket().sent).toContainEqual({ type: "message", message: request });
+
+  const message = "I've let the team know, and someone will join this chat as soon as they can.";
+  socket().push({ type: "message", message_type: "AI", message });
+  await ui.findByText(message);
+  socket().push({ type: "message", message_type: "AI", sender: "SYSTEM", message: "A team member has joined the chat." });
+  await ui.findByText("A team member has joined the chat.");
+  socket().push({ type: "message", message_type: "AI", sender: "AGENT", message: "How can I help?" });
+  const reply = await ui.findByText("How can I help?");
+  expect(reply.textContent).toContain("Team:");
+});
+
+test.each(["sam@example.com", "call me on 0911 223344 after 5"])(
+  "accepts contact details when the chat is connected but the team is away: %s",
+  async (contact) => {
+    const { ui, input } = await openChat();
+    socket().accept();
+    await type(input, "Can I talk to a real person?");
+    const message = "Nobody from the team is available right now. Leave your email or phone number and they'll get back to you.";
+    socket().push({ type: "message", message_type: "AI", message });
+    await ui.findByText(message);
+    expect(ui.getByRole("status").textContent).toBe("Connected");
+
+    await type(input, contact);
+    expect(socket().sent).toContainEqual({ type: "message", message: contact });
+    const confirmation = "Thank you. I've passed your contact details to the team, and they'll get back to you.";
+    socket().push({ type: "message", message_type: "AI", message: confirmation });
+    await ui.findByText(confirmation);
+  }
+);
+
 test("reopens a socket that was closed while idle", async () => {
   const { ui, input } = await openChat();
   socket().accept();
   socket().drop();
-  await ui.findByText("Offline");
+  await ui.findByText("Disconnected");
 
   await type(input, "still there?");
   expect(FakeSocket.all).toHaveLength(2);
