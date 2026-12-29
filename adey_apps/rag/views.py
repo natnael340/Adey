@@ -59,7 +59,7 @@ from adey_apps.rag.models import (
     HumanHandOff,
 )
 from adey_apps.rag.tasks import get_rag_response
-from adey_apps.rag.utils import Url
+from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
@@ -222,12 +222,15 @@ class ChatBotApiView(RetrieveAPIView):
     lookup_field="identifier"
     lookup_url_kwarg="identifier"
 
+    def get_serializer_context(self):
+        session_id = visitor_session_id(self.request.query_params, self.request.COOKIES) or uuid4().hex
+        return super().get_serializer_context() | {"session_id": session_id}
+
     def retrieve(self, request, *args, **kwargs):        
         response =  super().retrieve(request, *args, **kwargs)
         if response.status_code == status.HTTP_200_OK:
-            user_session_id = uuid4().hex
             if not self.request.COOKIES.get("user_session_id", None):
-                response.set_cookie("user_session_id", user_session_id, max_age=604800)
+                response.set_cookie("user_session_id", response.data["session_id"], max_age=604800)
             
         return response
 

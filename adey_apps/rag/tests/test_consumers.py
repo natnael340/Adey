@@ -1,4 +1,5 @@
 import pytest
+from channels.exceptions import DenyConnection
 from channels.layers import InMemoryChannelLayer
 
 from adey_apps.rag.consumers import ChatConsumer
@@ -120,3 +121,35 @@ def test_question_is_kept_when_the_ai_fails(consumer, mocker):
 @pytest.mark.parametrize("session_id", ["a b/ü%", "x" * 256])
 def test_conversation_group_is_always_a_valid_name(chat, session_id):
     assert InMemoryChannelLayer().valid_group_name(conversation_group(chat, session_id))
+
+
+def from_customer_site(consumer, chat, origin, query=b""):
+    chat.allowed_urls = ["https://shop.example/help"]
+    chat.save()
+    consumer.scope["headers"] = [(b"origin", origin)]
+    consumer.scope["query_string"] = query
+
+
+@pytest.mark.django_db
+def test_widget_connects_with_its_own_session_id_and_no_cookie(consumer, chat):
+    session_id = "0123456789abcdef0123456789abcdef"
+    from_customer_site(consumer, chat, b"https://shop.example", b"session_id=" + session_id.encode())
+
+    consumer.connect()
+
+    consumer.accept.assert_called_once()
+    assert Message.objects.get(chat=chat).session_id == session_id
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("origin, query", [
+    (b"https://shop.example", b""),
+    (b"https://shop.example", b"session_id=nope"),
+    (b"https://evil.example", b"session_id=0123456789abcdef0123456789abcdef"),
+    (b"", b"session_id=0123456789abcdef0123456789abcdef"),
+])
+def test_widget_is_denied_without_a_session_or_from_another_site(consumer, chat, origin, query):
+    from_customer_site(consumer, chat, origin, query)
+
+    with pytest.raises(DenyConnection):
+        consumer.connect()
