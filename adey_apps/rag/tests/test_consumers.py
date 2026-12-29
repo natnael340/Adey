@@ -2,6 +2,7 @@ import pytest
 from asgiref.sync import async_to_sync
 from channels.layers import InMemoryChannelLayer
 
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
@@ -70,18 +71,21 @@ def test_limit_passes_question_and_follow_up_to_team(chat, mocker, settings, sub
             frame = await customer.receive_json_from()
             assert frame == {
                 "type": "message", "message_type": "AI", "sender": "SYSTEM",
-                "message": "Thanks for your message! I've passed it on to our team.",
+                "message": PERSON_AWAY,
             }
             await customer.send_json_to({"type": "message", "message": "more"})
             assert await customer.receive_nothing()
+            await customer.send_json_to({"type": "message", "message": "sam@example.com"})
+            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED
 
     async_to_sync(scenario)()
     answer.assert_not_called()
     assert not HumanHandOff.objects.get(bot=chat, session_id="a").is_handoff
-    alert.delay.assert_called_once_with(open_request(chat, "a").pk)
+    assert alert.delay.call_count == 2
+    assert open_request(chat, "a").contact == "sam@example.com"
     messages = Message.objects.filter(chat=chat, session_id="a").order_by("id")
-    assert list(messages.filter(message_type="HUMAN").values_list("message", flat=True)) == ["hi", "more"]
-    assert messages.filter(message_type="SYSTEM").count() == 1
+    assert list(messages.filter(message_type="HUMAN").values_list("message", flat=True)) == ["hi", "more", "sam@example.com"]
+    assert messages.filter(message_type="SYSTEM").count() == 2
 
 
 @pytest.mark.django_db

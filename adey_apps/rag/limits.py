@@ -1,11 +1,13 @@
 import logging
+import re
 
 from django.db import transaction
 from django.utils import timezone
 
+from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
-from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequestReason
-from adey_apps.rag.person_request import alert_team
+from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest, PersonRequestReason
+from adey_apps.rag.person_request import request_person
 from adey_apps.users.models import Subscription
 from adey_apps.users.tasks import send_usage_warning
 
@@ -51,11 +53,34 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
     if is_handed_off(chat, session_id):
         return question, False
     if used > limit:
-        _, created = alert_team(chat, session_id, PersonRequestReason.LIMIT_REACHED)
-        if not created:
-            return question, False
-        notice = post_to_customer(
-            chat, session_id, "Thanks for your message! I've passed it on to our team.", MessageTypeChoices.SYSTEM
-        )
-        return notice, False
+        return _pass_to_team(question), False
     return question, True
+
+
+# The model that normally routes contact details is unavailable over the limit.
+CONTACT = re.compile(r"[\w.+-]{1,64}@[\w.-]{1,253}\.\w+|(?<!\w)\+?(?:\d[ ().-]*){6,14}\d(?!\w)")
+REFERENCE = re.compile(r"\b(?:order|invoice|account)\s*(?:number|no\.?)?\s*(?:is|[:#])?\s*[\d-]+", re.I)
+
+
+def _pass_to_team(question: Message) -> Message:
+    chat, session_id = question.chat, question.session_id
+    contact = question.message if CONTACT.search(REFERENCE.sub("", question.message)) else ""
+    reply = request_person(chat, session_id, PersonRequestReason.LIMIT_REACHED, contact=contact)
+
+    # Serialize simultaneous follow-ups so only one notice is posted.
+    with transaction.atomic():
+        waiting = PersonRequest.objects.select_for_update().filter(chat=chat, session_id=session_id).first()
+        if not waiting:  # someone took over
+            return question
+        last = (
+            Message.objects.filter(chat=chat, session_id=session_id)
+            .exclude(message_type=MessageTypeChoices.HUMAN)
+            .order_by("-id").values_list("message", flat=True).first()
+        )
+        if waiting.contact:
+            reply = PERSON_CONTACT_SAVED
+        elif last and last.endswith((PERSON_AVAILABLE, PERSON_AWAY)):
+            return question
+        if last == reply:
+            return question
+        return post_to_customer(chat, session_id, reply, MessageTypeChoices.SYSTEM)

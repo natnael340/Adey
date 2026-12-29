@@ -31,26 +31,24 @@ def recently_alerted(request: PersonRequest | None) -> bool:
     return request is not None and now() - request.alerted_at < ALERT_AGAIN_AFTER
 
 
-def request_person(chat: Chat, session_id: str, reason: str) -> str:
+def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "") -> str:
     """Alerts the owner that a customer needs a person and returns what to tell the customer."""
     if is_handed_off(chat, session_id):
         return PERSON_AVAILABLE
-    request, _ = alert_team(chat, session_id, reason)
-    if request.contact:
-        return PERSON_CONTACT_SAVED
-    chat.user.refresh_from_db(fields=["dashboard_seen_at"])
-    return PERSON_REPLY_PREFIX.get(reason, "") + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)
-
-
-def alert_team(chat: Chat, session_id: str, reason: str) -> tuple[PersonRequest, bool]:
-    """Return the waiting request and whether this conversation just started waiting."""
     alert = {"reason": reason, "alerted_at": now()}
-    request, created = PersonRequest.objects.get_or_create(chat=chat, session_id=session_id, defaults=alert)
+    request, created = PersonRequest.objects.get_or_create(
+        chat=chat, session_id=session_id, defaults={**alert, "contact": contact}
+    )
+    if contact and not created and not request.contact:
+        return save_contact(chat, session_id, contact)
     if created or not recently_alerted(request):
         PersonRequest.objects.filter(pk=request.pk).update(**alert)
         push_waiting(chat, session_id, True)
         _queue_alert(request)
-    return request, created
+    if request.contact:
+        return PERSON_CONTACT_SAVED
+    chat.user.refresh_from_db(fields=["dashboard_seen_at"])
+    return PERSON_REPLY_PREFIX.get(reason, "") + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)
 
 
 def note_failure(question: Message) -> str | None:

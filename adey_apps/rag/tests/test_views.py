@@ -4,6 +4,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from adey_apps.rag.constants import PERSON_AWAY
 from adey_apps.rag.serializers import ChatCreateSerializer
 from adey_apps.rag.models import Chat, HumanHandOff, Message
 from adey_apps.rag.person_request import open_request, request_person
@@ -263,3 +264,9 @@ def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with
     assert not logged_in_client.get(inbox).json()["results"][0]["waiting"]
     alert.delay.assert_called_once()
     assert Message.objects.filter(chat=chat, message_type="SYSTEM").count() == 2
+
+    assert logged_in_client.post(takeover, {"is_handoff": False}).status_code == 200
+    response = logged_in_client.post(messages, {"message": "another question"})
+    assert response.data["message"] == PERSON_AWAY
+    assert logged_in_client.get(inbox).json()["results"][0]["waiting"]
+    assert alert.delay.call_count == 2

@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.limits import receive_question
 from adey_apps.rag.models import Message
 from adey_apps.rag.person_request import open_request, request_person
@@ -118,7 +119,8 @@ def test_existing_person_request_survives_limit(chat, subscribe_owner, mocker):
     mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
     receive_question(chat, "a", "Can I talk to someone?")
-    request_person(chat, "a", "human_request")
+    reply = request_person(chat, "a", "repeated_failure")
+    Message.objects.create(chat=chat, session_id="a", message_type="AI", message=reply)
     request = open_request(chat, "a")
 
     assert not receive_question(chat, "a", "more")[1]
@@ -138,3 +140,66 @@ def test_warn_once_past_early_threshold(chat, subscribe_owner, settings, mailout
         assert receive_question(chat, "a", "hello")[1]
     assert len(mailoutbox) == 1
     assert "17 of 20" in mailoutbox[0].body
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("person_first", [True, False])
+@pytest.mark.parametrize("online,contact", [(False, "Email sam@example.com please"), (True, "Call +251 911 223344")])
+def test_contact_over_limit(chat, subscribe_owner, settings, mailoutbox, mocker, person_first, online, contact):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    subscribe_owner(chat, int(person_first))
+    if online:
+        chat.user.dashboard_seen_at = timezone.now()
+        chat.user.save(update_fields=["dashboard_seen_at"])
+    first, allowed = receive_question(chat, "a", "Can I talk to someone?")
+    assert allowed == person_first
+    if person_first:
+        reply = request_person(chat, "a", "human_request")
+        first = Message.objects.create(chat=chat, session_id="a", message_type="AI", message=reply)
+    assert first.message == (PERSON_AVAILABLE if online else PERSON_AWAY)
+
+    receive_question(chat, "a", "My order number is 10482213")
+    assert not open_request(chat, "a").contact
+    notice, allowed = receive_question(chat, "a", contact)
+    assert not allowed and notice.message == PERSON_CONTACT_SAVED
+    assert open_request(chat, "a").contact == contact
+    assert len(mailoutbox) == 2
+    assert mailoutbox[-1].to == [chat.user.email]
+    assert contact in mailoutbox[-1].body
+    receive_question(chat, "a", "thanks")
+    assert len(mailoutbox) == 2
+    assert Message.objects.filter(message=PERSON_CONTACT_SAVED).count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("new_month", [False, True])
+def test_limit_after_ordinary_answer_with_open_request(chat, subscribe_owner, mocker, new_month):
+    subscribe_owner(chat, 1)
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    reply = request_person(chat, "a", "human_request")
+    Message.objects.create(chat=chat, session_id="a", message_type="AI", message=reply)
+    if new_month:
+        next_month = timezone.now().replace(day=1) + timedelta(days=32)
+        mocker.patch("django.utils.timezone.now", return_value=next_month)
+        mocker.patch("adey_apps.rag.person_request.now", return_value=next_month)
+    assert receive_question(chat, "a", "Hours?")[1]
+    Message.objects.create(chat=chat, session_id="a", message_type="AI", message="Nine to five.")
+    notice, allowed = receive_question(chat, "a", "And tomorrow?")
+    assert not allowed and notice.message == PERSON_AWAY
+    receive_question(chat, "a", "Can I talk to a person?")
+    assert Message.objects.filter(message_type="SYSTEM").count() == 1
+    assert alert.delay.call_count == (2 if new_month else 1)
+
+
+@pytest.mark.django_db
+def test_contact_in_first_blocked_message(chat, subscribe_owner, settings, mailoutbox, mocker):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    subscribe_owner(chat, 0)
+    notice, _ = receive_question(chat, "a", "Call me on 0911 223344")
+    assert notice.message == PERSON_CONTACT_SAVED
+    assert open_request(chat, "a").contact == "Call me on 0911 223344"
+    assert len(mailoutbox) == 1
+    assert "0911 223344" in mailoutbox[0].body
