@@ -176,11 +176,23 @@ def test_marked_part_is_left_out_of_every_text_format(db, resource_factory, docu
     assert "Margin" not in text and "Pricing notes" not in text and "internal" not in text.lower()
 
 
-def test_marked_part_can_span_pdf_pages(db, mocker, resource_factory):
-    pages = ["Open 9-5. [internal] Margin 40%.", "Supplier list.", "Cost sheet. [/internal] Call us."]
-    reader = mocker.patch("adey_apps.rag.ingest.PdfReader")
-    reader.return_value.pages = [mocker.Mock(**{"extract_text.return_value": p}) for p in pages]
-    docs = load_resource(resource_factory(document_type="PDF", document=ContentFile(b"x", name="f.pdf")))
+def make_pdf(*pages):
+    """A real PDF, one list of lines per page. pypdf rebuilds the missing cross-reference table."""
+    kids = " ".join(f"{10 + 2 * i} 0 R" for i in range(len(pages)))
+    objects = ["1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj",
+               f"2 0 obj <</Type /Pages /Kids [{kids}] /Count {len(pages)}>> endobj",
+               "3 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj"]
+    for i, lines in enumerate(pages):
+        content = "BT /F1 12 Tf 72 720 Td " + " ".join(f"({line}) Tj 0 -20 Td" for line in lines) + " ET"
+        objects += [f"{10 + 2 * i} 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    f"/Resources <</Font <</F1 3 0 R>>>> /Contents {11 + 2 * i} 0 R>> endobj",
+                    f"{11 + 2 * i} 0 obj <</Length {len(content)}>> stream\n{content}\nendstream endobj"]
+    return "\n".join(["%PDF-1.4", *objects, "trailer <</Root 1 0 R>>", "startxref", "0", "%%EOF"]).encode()
+
+
+def test_marked_part_can_wrap_and_span_pdf_pages(db, resource_factory):
+    pdf = make_pdf(["Open 9-5. [", "internal ]", "Margin 40%."], ["Supplier list."], ["Cost sheet. [/internal]", "Call us."])
+    docs = load_resource(resource_factory(document_type="PDF", document=ContentFile(pdf, name="f.pdf")))
     assert [(d.metadata["page"], d.page_content.strip()) for d in docs] == [(1, "Open 9-5."), (3, "Call us.")]
 
 
