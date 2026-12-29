@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import AdeyCharacter from "./AdeyCharacter";
-import type { Mood } from "./AdeyScene";
 import ChatBubble from "../brand/ChatBubble";
 import SourceChip from "../brand/SourceChip";
 import { chip } from "../brand/Button";
+import AdeyMascot from "./AdeyMascot";
 
 type Exchange = {
   label: string;
@@ -86,26 +85,29 @@ export default function HeroDemo({ children }: { children: React.ReactNode }) {
   };
 
   const exchange = EXCHANGES[turn.index];
-  const mood: Mood =
-    phase === "thinking" || phase === "answering" ? phase : "idle";
 
   return (
-    <div className="grid items-center gap-x-16 gap-y-12 pb-16 pt-10 lg:min-h-[min(calc(100svh-4.5rem),48rem)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-20 lg:pt-40">
+    <div className="grid items-center gap-x-16 gap-y-12 pb-16 pt-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-24 lg:pt-24">
+      {/* Fixed to the bottom of the window; it lives here so the demo's phases drive its mood */}
+      <AdeyMascot mood={phase === "thinking" || phase === "answering" ? phase : "idle"} />
       <div>{children}</div>
 
-      {/* A chat widget as customers see it. Adey stands on its top edge, outside the layout,
-          so the card itself lines up with the headline */}
-      <div className="relative mx-auto mt-36 w-full max-w-[26rem] sm:mt-44 lg:mt-0">
-        <PetalRing className="pointer-events-none absolute left-1/2 top-1/2 w-[220%] max-w-none -translate-x-1/2 -translate-y-1/2 text-adey-paper/[0.06]" />
-        <AdeyCharacter
-          mood={mood}
-          className="absolute bottom-full left-1/2 z-10 w-44 -translate-x-1/2 translate-y-8 sm:w-52"
-        />
-
-        <div data-ui className="relative rounded-bubble bg-adey-paper text-adey-seed">
-          <div className="flex items-center gap-2 px-5 pb-3 pt-10 font-bold">
-            <img src="/brand/adey-mark.svg" alt="" className="h-6 w-6" />
-            Adey
+      {/* A chat widget as customers see it */}
+      <div className="relative mx-auto w-full max-w-[26rem]">
+        <div
+          data-ui
+          className="relative overflow-hidden rounded-[1.25rem] border border-adey-mist bg-adey-paper text-adey-seed shadow-[0_24px_48px_rgba(58,38,20,0.10)]"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-adey-mist px-5 py-4">
+            <span className="flex items-center gap-2 font-bold">
+              <img src="/brand/adey-mark.svg" alt="" className="h-7 w-7" />
+              Adey
+              <span className="text-sm font-normal text-adey-seed/80">on shop.example.com</span>
+            </span>
+            <span className="flex items-center gap-1.5 text-sm font-medium text-adey-highland">
+              <span aria-hidden className="h-2 w-2 rounded-full bg-adey-highland" />
+              Online
+            </span>
           </div>
 
           {/* Fits the longest answer (measured: 272px on a phone, 224px wider), so the card never jumps */}
@@ -200,14 +202,3 @@ function Conversation({
   );
 }
 
-// The Adey Abeba's petals, without the seed, as a quiet backdrop
-function PetalRing({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 256 256" aria-hidden className={className}>
-      <path
-        fill="currentColor"
-        d="M136.3 87.06 C137.49 65.9 137.97 41.21 145.63 22.73 A15 15 0 0 1 165 17.77 A13 13 0 0 1 179.78 23.89 A15 15 0 0 1 189.97 41.1 C182.32 59.58 165.2 77.38 151.08 93.18 A41 41 0 0 0 136.3 87.06Z M162.82 104.92 C178.62 90.8 196.42 73.68 214.9 66.03 A15 15 0 0 1 232.11 76.22 A13 13 0 0 1 238.23 91 A15 15 0 0 1 233.27 110.37 C214.79 118.03 190.1 118.51 168.94 119.7 A41 41 0 0 0 162.82 104.92Z M168.94 136.3 C190.1 137.49 214.79 137.97 233.27 145.63 A15 15 0 0 1 238.23 165 A13 13 0 0 1 232.11 179.78 A15 15 0 0 1 214.9 189.97 C196.42 182.32 178.62 165.2 162.82 151.08 A41 41 0 0 0 168.94 136.3Z M151.08 162.82 C165.2 178.62 182.32 196.42 189.97 214.9 A15 15 0 0 1 179.78 232.11 A13 13 0 0 1 165 238.23 A15 15 0 0 1 145.63 233.27 C137.97 214.79 137.49 190.1 136.3 168.94 A41 41 0 0 0 151.08 162.82Z M119.7 168.94 C118.51 190.1 118.03 214.79 110.37 233.27 A15 15 0 0 1 91 238.23 A13 13 0 0 1 76.22 232.11 A15 15 0 0 1 66.03 214.9 C73.68 196.42 90.8 178.62 104.92 162.82 A41 41 0 0 0 119.7 168.94Z M93.18 151.08 C77.38 165.2 59.58 182.32 41.1 189.97 A15 15 0 0 1 23.89 179.78 A13 13 0 0 1 17.77 165 A15 15 0 0 1 22.73 145.63 C41.21 137.97 65.9 137.49 87.06 136.3 A41 41 0 0 0 93.18 151.08Z M87.06 119.7 C65.9 118.51 41.21 118.03 22.73 110.37 A15 15 0 0 1 17.77 91 A13 13 0 0 1 23.89 76.22 A15 15 0 0 1 41.1 66.03 C59.58 73.68 77.38 90.8 93.18 104.92 A41 41 0 0 0 87.06 119.7Z M104.92 93.18 C90.8 77.38 73.68 59.58 66.03 41.1 A15 15 0 0 1 76.22 23.89 A13 13 0 0 1 91 17.77 A15 15 0 0 1 110.37 22.73 C118.03 41.21 118.51 65.9 119.7 87.06 A41 41 0 0 0 104.92 93.18Z"
-      />
-    </svg>
-  );
-}

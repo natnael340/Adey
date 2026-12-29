@@ -107,6 +107,7 @@ export type ProfileType = {
 export type MessageType = {
   message: string;
   message_type: string;
+  sender?: string;
   seen: boolean;
 };
 
@@ -262,6 +263,18 @@ export type ResponseErrorType = {
 export type UserType = {
   email: string;
   is_verified: boolean;
+};
+
+export type SessionMessageType = {
+  id: number;
+  message: string;
+  message_type: "AI" | "HUMAN" | "AGENT" | "SYSTEM";
+  created: string;
+};
+
+export type ConversationRef = {
+  botSlug: string;
+  sessionId: string;
 };
 
 export type HandoffType = {
