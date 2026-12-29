@@ -1,14 +1,16 @@
 import pytest
+from asgiref.sync import async_to_sync
 from channels.layers import InMemoryChannelLayer
 
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.tests.live import customer_socket
 
 
 @pytest.fixture
-def consumer(settings, chat, mocker):
+def consumer(settings, chat, mocker, subscribe_owner):
     settings.FRONTEND_URLS = ["http://localhost:3000"]
     consumer = ChatConsumer()
     consumer.scope = {
@@ -22,7 +24,7 @@ def consumer(settings, chat, mocker):
     consumer.channel_name = "test-channel"
     mocker.patch.object(consumer, "accept")
     mocker.patch.object(consumer, "send_json")
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    subscribe_owner(chat)
     return consumer
 
 
@@ -52,17 +54,31 @@ def test_consumer_answers_message_and_sends_sources(consumer, chat, mocker):
     assert Message.objects.filter(chat=chat, session_id="session-1", message="answer").count() == 1
 
 
-@pytest.mark.django_db
-def test_consumer_does_not_answer_when_quota_is_exceeded(consumer, mocker):
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+@pytest.mark.django_db(transaction=True)
+def test_limit_passes_question_and_follow_up_to_team(chat, mocker, settings, subscribe_owner):
+    settings.FRONTEND_URLS = ["http://localhost:3000"]
+    subscribe_owner(chat, 0)
     answer = mocker.patch("adey_apps.rag.consumers.answer")
-    mocker.patch.object(consumer, "close")
-    consumer.connect()
+    HumanHandOff.objects.create(bot=chat, session_id="a", is_handoff=False)
 
-    consumer.receive_json({"type": "message", "message": "hi"})
+    async def scenario():
+        async with customer_socket(chat, "a") as customer:
+            await customer.receive_json_from()  # greeting
+            await customer.send_json_to({"type": "message", "message": "hi"})
+            frame = await customer.receive_json_from()
+            assert frame == {
+                "type": "message", "message_type": "AI", "sender": "SYSTEM",
+                "message": "Thanks for your message! I've passed it on to our team.",
+            }
+            await customer.send_json_to({"type": "message", "message": "more"})
+            assert await customer.receive_nothing()
 
-    consumer.close.assert_called_once()
+    async_to_sync(scenario)()
     answer.assert_not_called()
+    assert HumanHandOff.objects.get(bot=chat, session_id="a").is_handoff
+    messages = Message.objects.filter(chat=chat, session_id="a").order_by("id")
+    assert list(messages.filter(message_type="HUMAN").values_list("message", flat=True)) == ["hi", "more"]
+    assert messages.filter(message_type="SYSTEM").count() == 1
 
 
 @pytest.mark.django_db

@@ -95,9 +95,9 @@ def test_subscribing_twice_delivers_once(owned_chat, owner):
     async_to_sync(scenario)()
 
 
-def test_customer_and_ai_messages_are_pushed(owned_chat, owner, settings, mocker):
+def test_customer_and_ai_messages_are_pushed(owned_chat, owner, settings, mocker, subscribe_owner):
     settings.FRONTEND_URLS = ["http://localhost:3000"]
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    subscribe_owner(owned_chat)
     mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("hello, customer"))
 
     async def scenario():

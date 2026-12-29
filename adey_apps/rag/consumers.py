@@ -13,7 +13,7 @@ from adey_apps.rag.passes import answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
 from adey_apps.rag.serializers import SessionMessageSerializer
-from adey_apps.adey_commons.permissions import has_chat_request_permission
+from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import key_value_to_dict
 import logging
 
@@ -108,19 +108,9 @@ class ChatConsumer(JsonWebsocketConsumer):
 
     def receive_json(self, content, **kwargs):  
         if content["type"] == "message":
-            if is_handed_off(self.chat, self.session_id):
-                save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
+            question, should_answer = receive_question(self.chat, self.session_id, content["message"])
+            if not should_answer:
                 return
-            
-            if not has_chat_request_permission(self.chat.user):
-               self.send_json({
-                "type": "error",
-                "message": "Request quota limit reached!"
-               })
-               self.close()
-               return
-
-            question = save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
             try:
                 result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:

@@ -3,7 +3,7 @@ import json
 from django.urls import reverse
 
 from adey_apps.rag.serializers import ChatCreateSerializer
-from adey_apps.rag.models import Chat
+from adey_apps.rag.models import Chat, HumanHandOff
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
@@ -182,3 +182,15 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
     ]
     assert statuses == [200] * 10 + [429]
     assert logged_in_client.get(url).status_code == 200
+
+
+def test_http_limit_returns_notice_without_queueing_ai(chat, client, mocker, subscribe_owner):
+    subscribe_owner(chat, 0)
+    queue = mocker.patch("adey_apps.rag.views.get_rag_response.delay")
+    queue.return_value.task_id = "unexpected"
+    response = client.post(reverse("message-list-create", args=[chat.identifier]), {"message": "hi"})
+    assert response.status_code == 201
+    assert response.data["task_id"] is None
+    assert response.data["sender"] == "SYSTEM"
+    assert HumanHandOff.objects.get(bot=chat, session_id=client.cookies["user_session_id"].value).is_handoff
+    queue.assert_not_called()
