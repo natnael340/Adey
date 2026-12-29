@@ -1,15 +1,10 @@
-import asyncio
-from contextlib import asynccontextmanager
-
 import pytest
-from asgiref.sync import async_to_sync, sync_to_async
-from channels.routing import URLRouter
-from channels.testing import WebsocketCommunicator
+from asgiref.sync import async_to_sync
 from django.urls import reverse
 
-from adey.routing import websocket_urlpatterns
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.serializers import MessageSerializer
+from adey_apps.rag.tests.live import call, customer_socket
 
 SESSION = "session-1"
 
@@ -27,26 +22,6 @@ def toggle(client, chat, on, session_id=SESSION):
 
 def reply(client, chat, text):
     return client.post(reverse("human-handoff-reply", args=[chat.slug, SESSION]), {"message": text})
-
-
-async def call(func, *args):
-    # A frame arrives while its consumer still holds the test thread; work queued at that moment never runs.
-    await asyncio.sleep(0.05)
-    return await sync_to_async(func)(*args)
-
-
-@asynccontextmanager
-async def customer_socket(chat, session_id):
-    ws = WebsocketCommunicator(
-        URLRouter(websocket_urlpatterns),
-        f"rag/{chat.identifier}/messages/",
-        headers=[(b"cookie", f"user_session_id={session_id}".encode()), (b"origin", b"http://localhost:3000")],
-    )
-    assert (await ws.connect())[0]
-    try:
-        yield ws
-    finally:
-        await ws.disconnect()
 
 
 @pytest.mark.django_db(transaction=True)

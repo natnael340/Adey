@@ -5,6 +5,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 from adey_apps.rag.models import Chat, HumanHandOff, Message, MessageTypeChoices
+from adey_apps.rag.serializers import SessionMessageSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +19,32 @@ def conversation_group(chat: Chat, session_id: str) -> str:
     return f"conversation.{chat.pk}.{hashlib.sha256(session_id.encode()).hexdigest()}"
 
 
-def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) -> Message:
+def agent_group(chat: Chat, session_id: str) -> str:
+    return conversation_group(chat, session_id) + ".agent"
+
+
+def save_message(chat: Chat, session_id: str, text: str, message_type: str) -> Message:
     message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type)
+    _push(agent_group(chat, session_id), {
+        "type": "message",
+        "bot_slug": chat.slug,
+        "session_id": session_id,
+        "message": dict(SessionMessageSerializer(message).data),
+    })
+    return message
+
+
+def push_handoff(chat: Chat, session_id: str, is_handoff: bool) -> None:
+    _push(agent_group(chat, session_id), {
+        "type": "handoff",
+        "bot_slug": chat.slug,
+        "session_id": session_id,
+        "is_handoff": is_handoff,
+    })
+
+
+def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) -> Message:
+    message = save_message(chat, session_id, text, message_type)
     _push(conversation_group(chat, session_id), {
         "type": "message",
         # released widgets only know AI and HUMAN; `sender` carries the real type

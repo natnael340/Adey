@@ -44,7 +44,7 @@ from adey_apps.rag.serializers import (
     ChatSkillSerializer,
     merge_config,
 )
-from adey_apps.rag.handoff import is_handed_off, post_to_customer
+from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_handoff
 from adey_apps.rag.mixins import ChatMixin
 from adey_apps.rag.db import delete_chat_chunks
 from adey_apps.rag.ingest import index_chat
@@ -392,6 +392,7 @@ class HumanHandOffViewSet(ChatMixin, CreateModelMixin, GenericViewSet):
         is_handoff = serializer.instance.is_handoff
         if is_handoff != was_handed_off:
             notice = "A team member has joined the chat." if is_handoff else f"{chat.assistant_name} is back to help you."
+            push_handoff(chat, session_id, is_handoff)
             post_to_customer(chat, session_id, notice, MessageTypeChoices.SYSTEM)
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
