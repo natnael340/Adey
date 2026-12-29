@@ -194,3 +194,20 @@ def test_http_limit_returns_notice_without_queueing_ai(chat, client, mocker, sub
     assert response.data["sender"] == "SYSTEM"
     assert HumanHandOff.objects.get(bot=chat, session_id=client.cookies["user_session_id"].value).is_handoff
     queue.assert_not_called()
+
+
+def test_message_status_hides_provider_error(chat, client, mocker):
+    from adey_apps.rag.tasks import get_rag_response
+
+    error = "Error code: 429 - You exceeded your current quota, check your plan and billing details."
+    mocker.patch("adey_apps.rag.tasks.answer", side_effect=RuntimeError(error))
+    task = get_rag_response.apply(args=(str(chat.identifier), "session", "hello"), throw=False)
+    assert task.failed()
+    get_rag_response.backend.store_result(task.id, task.result, task.state)
+
+    response = client.get(reverse("message-status-get-status", args=[task.id]))
+    assert response.status_code == 200
+    progress = response.json()["progress"]
+    assert progress["success"] is False
+    assert progress["result"] == "Sorry, we couldn't answer your message. Please try again later."
+    assert error not in response.content.decode()

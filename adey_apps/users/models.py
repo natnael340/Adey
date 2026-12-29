@@ -96,6 +96,8 @@ class Subscription(BaseModel):
     user = models.OneToOneField(User, related_name="subscription", on_delete=models.CASCADE)
     plan = models.ForeignKey(verbose_name="Plan", to=Plan, on_delete=models.CASCADE)
     end_at = models.DateTimeField(blank=True, null=True)
+    usage_warning_key = models.CharField(max_length=32, default="", editable=False)
+    limit_reached_key = models.CharField(max_length=32, default="", editable=False)
     status = models.CharField(max_length=8, choices=PLAN_OPTIONS, default=ACTIVE)
     paypal_order_id = models.CharField(max_length=256, blank=True, null=True)
 

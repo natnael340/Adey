@@ -28,12 +28,24 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
             chat__user_id=chat.user_id, message_type=MessageTypeChoices.HUMAN, created__gte=month_start
         ).count()
         limit = subscription.plan.max_request_per_month if subscription else 0
+        # Deleting a bot can bring the count below a threshold we've already announced.
+        warning_field = "limit_reached_key" if used == limit else "usage_warning_key"
+        warning_key = f"{month_start:%Y-%m}:{limit}"
+        notify = (
+            subscription is not None
+            and used in (limit * 4 // 5, limit)
+            and getattr(subscription, warning_field) != warning_key
+        )
+        if notify:
+            setattr(subscription, warning_field, warning_key)
+            subscription.save(update_fields=[warning_field])
+
         active = is_handed_off(chat, session_id)
         if not active and used > limit:
             HumanHandOff.objects.update_or_create(bot=chat, session_id=session_id, defaults={"is_handoff": True})
 
     push_message(question)
-    if subscription and used in (limit * 4 // 5, limit):
+    if notify:
         try:
             send_usage_warning.delay(subscription.user.email, used, limit)
         except Exception:
