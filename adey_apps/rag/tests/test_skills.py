@@ -32,10 +32,11 @@ def test_subclass_registers_and_duplicate_key_raises(isolated_registry):
                 return "second"
 
 
-def test_knowledge_key_is_reserved(isolated_registry):
+@pytest.mark.parametrize("key_", ["knowledge", "human_request", "angry", "contact_details"])
+def test_route_names_are_reserved(isolated_registry, key_):
     with pytest.raises(ImproperlyConfigured):
         class Knowledge(Skill):
-            key = "knowledge"
+            key = key_
 
             def run(self):
                 return ""

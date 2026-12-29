@@ -4,9 +4,9 @@
 
 {{ btn_txt }}: {{ email_verification_url }}
 {% if expiry %}The link expires in {{ expiry }}.
-{% endif %}
-Didn't ask for this? You can ignore this email. Nothing changes until the link is used.
 
+Didn't ask for this? You can ignore this email. Nothing changes until the link is used.
+{% endif %}
 --
 Sent by Adey, https://www.getadey.com. Replies to this address aren't read.
 {% endautoescape %}

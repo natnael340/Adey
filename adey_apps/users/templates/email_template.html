@@ -55,7 +55,7 @@ a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !im
 <p class="soft" style="margin:28px 0 6px; font-size:14px; line-height:1.5; color:#5E4E40;">Button not working? Paste this link into your browser:</p>
 <p style="margin:0; font-size:14px; line-height:1.5; word-break:break-all;"><a class="link" href="{{ email_verification_url }}" style="color:#1E4D3A; text-decoration:underline;">{{ email_verification_url }}</a></p>
 
-<p class="soft rule" style="margin:32px 0 0; padding-top:20px; border-top:1px solid #D5DDCF; font-size:14px; line-height:1.5; color:#5E4E40;">Didn’t ask for this? You can ignore this email. Nothing changes until the link is used.</p>
+{% if expiry %}<p class="soft rule" style="margin:32px 0 0; padding-top:20px; border-top:1px solid #D5DDCF; font-size:14px; line-height:1.5; color:#5E4E40;">Didn’t ask for this? You can ignore this email. Nothing changes until the link is used.</p>{% endif %}
 
 </td>
 </tr>

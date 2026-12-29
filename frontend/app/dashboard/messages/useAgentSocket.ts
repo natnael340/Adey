@@ -29,7 +29,10 @@ export const freshToken = async () => {
   return session?.accessToken;
 };
 
-export default function useAgentSocket(selected: ConversationRef | null) {
+export default function useAgentSocket(
+  selected: ConversationRef | null,
+  onWaiting?: (conversation: ConversationRef, waiting: boolean) => void
+) {
   const { botSlug, sessionId } = selected ?? {};
   const key = `${botSlug}/${sessionId}`;
   const [conversation, setConversation] = useState(EMPTY);
@@ -70,6 +73,13 @@ export default function useAgentSocket(selected: ConversationRef | null) {
           setStatus("ready");
           return;
         }
+        if (frame.type === "waiting") {
+          onWaiting?.(
+            { botSlug: frame.bot_slug, sessionId: frame.session_id },
+            frame.waiting
+          );
+          return;
+        }
         if (frame.bot_slug !== botSlug || frame.session_id !== sessionId) return;
         if (frame.type === "snapshot") {
           setConversation({
@@ -86,8 +96,7 @@ export default function useAgentSocket(selected: ConversationRef | null) {
           setConversation({ ...EMPTY, key, loading: false });
         }
       },
-    },
-    selected !== null
+    }
   );
 
   useEffect(() => {

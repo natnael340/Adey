@@ -5,7 +5,12 @@ import { authToken } from "@/app/components/protected_api";
 import MessagesPage from "./MessagesPage";
 import { MessageCircle } from "lucide-react";
 
-const MessagesPageRoot = async () => {
+interface Props {
+  searchParams: { bot?: string; session?: string };
+}
+
+const MessagesPageRoot = async ({ searchParams }: Props) => {
+  const { bot, session } = searchParams;
   const token = await authToken();
   const api = new Api(token);
   const data = await api.get_messages();
@@ -28,7 +33,14 @@ const MessagesPageRoot = async () => {
         </div>
 
         {/* Main content */}
-        <MessagesPage initialData={data} token={token} bots={bots} />
+        <MessagesPage
+          initialData={data}
+          token={token}
+          bots={bots}
+          initialSelected={
+            bot && session ? { botSlug: bot, sessionId: session } : null
+          }
+        />
       </div>
     </ChatContext>
   );

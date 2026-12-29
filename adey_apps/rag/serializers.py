@@ -257,10 +257,11 @@ class MessageListSerializer(serializers.ModelSerializer):
     session_id = serializers.CharField(read_only=True)
     message = serializers.CharField(read_only=True)
     chat = ChatSerializer(read_only=True)
+    waiting = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = Message
-        fields = ('username', 'message', 'message_type', "session_id", "chat", "created")
+        fields = ('username', 'message', 'message_type', "session_id", "chat", "created", "waiting")
 
 
 class MessageAnalyticsSerializer(serializers.Serializer):
