@@ -35,6 +35,8 @@ site runs, look at `<adey-widget data-version="...">` on the page.
 Once the version is reserved, CI skips it even if the live copy or check failed. To retry that copy or
 to go back, run `./release.sh 1.0.0` with AWS credentials that can write to `static/chatbots/`.
 
+If you roll back to a backend without message IDs, roll back the widget with it to prevent duplicate sends on reconnect.
+
 CI needs the secrets `WIDGET_AWS_ACCESS_KEY_ID` and `WIDGET_AWS_SECRET_ACCESS_KEY` for a user that may only
 `s3:PutObject` on `app.adeychatbot/static/chatbots/*`.
 

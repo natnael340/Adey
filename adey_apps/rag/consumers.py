@@ -1,4 +1,5 @@
 import asyncio
+import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl
 
@@ -36,6 +37,10 @@ CONVERSATION_STAGE =  {
     "LIST": 1,
     "MESSAGE": 2,
 }
+
+def storable_text(value):
+    return isinstance(value, str) and not re.search(r"[\x00\ud800-\udfff]", value)
+
 
 class ChatConsumer(JsonWebsocketConsumer):
     # Channels runs every sync consumer on one shared thread, so one customer's AI answer would hold up all the others.
@@ -109,12 +114,15 @@ class ChatConsumer(JsonWebsocketConsumer):
             if isinstance(after, int) and 0 <= after < 2**63:
                 self.send_json(delivery.snapshot(self.chat, self.session_id, after))
         elif content["type"] == "message":
+            client_id = content.get("client_id")
+            if "client_id" in content and (not storable_text(client_id) or not 1 <= len(client_id) <= 64):
+                self.send_json({"type": "error", "message": "Invalid message ID."})
+                return
+            if not storable_text(content.get("message")):
+                self.send_json({"type": "error", "message": "Invalid message text.", "client_id": client_id})
+                return
             handed_off = is_handed_off(self.chat, self.session_id)
-            if "client_id" in content:
-                client_id = content["client_id"]
-                if not isinstance(client_id, str) or not 1 <= len(client_id) <= 64 or "\x00" in client_id:
-                    self.send_json({"type": "error", "message": "Invalid message ID."})
-                    return
+            if client_id:
                 question, frame = delivery.claim(
                     self.chat, self.session_id, client_id, content["message"], handed_off, has_chat_request_permission
                 )
@@ -142,6 +150,8 @@ class ChatConsumer(JsonWebsocketConsumer):
                 person_reply = note_failure(question)
                 if person_reply:
                     result = PassResult(person_reply)
+            elif question.unanswered:
+                Message.objects.filter(pk=question.pk, updated=question.updated).update(unanswered=False)
             if question.client_id:
                 self.send_json(delivery.finish(question, result))
                 return

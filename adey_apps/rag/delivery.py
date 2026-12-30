@@ -18,9 +18,10 @@ def claim(chat, session_id, client_id, text, handed_off, allowed):
     turn = Message.objects.filter(chat=chat, session_id=session_id, client_id=client_id)
     questions = turn.filter(message_type=MessageTypeChoices.HUMAN)
     question = questions.first()
+    quota_error = {"type": "error", "message": "Request quota limit reached!", "client_id": client_id}
     if not question:
         if not handed_off and not allowed(chat.user):
-            return None, {"type": "error", "message": "Request quota limit reached!", "client_id": client_id}
+            return None, quota_error
         question, created = Message.objects.get_or_create(
             chat=chat, session_id=session_id, client_id=client_id, message_type=MessageTypeChoices.HUMAN,
             defaults={"message": text, "delivery": "done" if handed_off else "processing"},
@@ -41,9 +42,11 @@ def claim(chat, session_id, client_id, text, handed_off, allowed):
 
     # Recover abandoned work after a worker crash. The timestamp also fences out a late result.
     if question.delivery == "failed" or question.updated < now() - timedelta(minutes=3):
+        if not handed_off and not allowed(chat.user):
+            return None, quota_error
         stamp = now()
         if questions.filter(updated=question.updated, delivery=question.delivery).update(
-            delivery="done" if handed_off else "processing", updated=stamp, unanswered=False
+            delivery="done" if handed_off else "processing", updated=stamp
         ):
             question.updated = stamp
             if handed_off:

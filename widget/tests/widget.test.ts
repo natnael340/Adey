@@ -336,3 +336,15 @@ test("reconnect backs off and ignores stale sockets", async () => {
     vi.useRealTimers();
   }
 });
+
+test("reopening shows the whole answer immediately", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  const message = "A complete answer that should only be revealed once.";
+  socket().push({ type: "message", id: 2, sender: "AI", message });
+  await ui.findByText(message);
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.click(await ui.findByRole("button", { name: "Open chat" }));
+  await ui.findByRole("textbox");
+  expect(ui.getByText(message)).toBeTruthy();
+});

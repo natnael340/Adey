@@ -245,7 +245,7 @@ def test_failed_turn_can_retry_without_duplicate_question(consumer, mocker):
     consumer.connect()
     consumer.receive_json(TURN)
     consumer.receive_json(TURN)
-    assert Message.objects.filter(message="hours?").count() == 1
+    assert not Message.objects.get(message="hours?").unanswered
     assert consumer.send_json.call_args.args[0]["message"] == "nine"
 
 
@@ -335,3 +335,45 @@ def test_late_answer_cannot_replace_recovered_turn(consumer, mocker):
     assert list(Message.objects.filter(client_id=TURN["client_id"], message_type="AI").values_list(
         "message", flat=True
     )) == ["recovered"]
+
+
+@pytest.mark.django_db
+def test_second_failed_attempt_offers_a_person_once(consumer, chat, alert, mocker):
+    answer = mocker.patch("adey_apps.rag.consumers.answer", side_effect=RuntimeError)
+    consumer.connect()
+    consumer.receive_json(TURN)
+    alert.delay.assert_not_called()
+    consumer.receive_json(TURN)
+    offer = consumer.send_json.call_args.args[0]
+    assert offer["type"] == "message"
+    assert open_request(chat, "session-1").reason == "repeated_failure"
+    consumer.receive_json(TURN)
+    assert consumer.send_json.call_args.args[0] == offer
+    assert answer.call_count == 2
+    alert.delay.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_retry_checks_quota_before_calling_model(consumer, mocker):
+    answer = mocker.patch("adey_apps.rag.consumers.answer", side_effect=RuntimeError)
+    consumer.connect()
+    consumer.receive_json(TURN)
+    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+    consumer.receive_json(TURN)
+    answer.assert_called_once()
+    frame = consumer.send_json.call_args.args[0]
+    assert frame["client_id"] == TURN["client_id"]
+    assert "quota" in frame["message"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("text", ["bad\x00text", "\ud83d", None])
+def test_unstorable_text_does_not_block_next_turn(consumer, mocker, text):
+    answer = mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("nine"))
+    consumer.connect()
+    consumer.receive_json({**TURN, "message": text})
+    frame = consumer.send_json.call_args.args[0]
+    assert (frame["type"], frame["client_id"]) == ("error", TURN["client_id"])
+    consumer.receive_json({**TURN, "client_id": "next"})
+    answer.assert_called_once()
+    assert consumer.send_json.call_args.args[0]["message"] == "nine"

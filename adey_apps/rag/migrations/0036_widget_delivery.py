@@ -29,4 +29,8 @@ class Migration(migrations.Migration):
             model_name='message',
             constraint=models.UniqueConstraint(condition=models.Q(('client_id__isnull', False)), fields=('chat', 'session_id', 'client_id', 'message_type'), name='unique_widget_turn_sender'),
         ),
+        migrations.RunSQL(
+            "ALTER TABLE rag_message ALTER COLUMN delivery SET DEFAULT '', ALTER COLUMN sources SET DEFAULT '[]'::jsonb",
+            reverse_sql="ALTER TABLE rag_message ALTER COLUMN delivery DROP DEFAULT, ALTER COLUMN sources DROP DEFAULT",
+        ),
     ]

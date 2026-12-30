@@ -109,6 +109,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     viewport?.addEventListener("resize", fit);
     viewport?.addEventListener("scroll", fit);
     return () => {
+      setMessages(rows => rows.map(row => row.animate ? { ...row, animate: false } : row));
       viewport?.removeEventListener("resize", fit);
       viewport?.removeEventListener("scroll", fit);
       // here, not on click: removing the panel would take the focus away again

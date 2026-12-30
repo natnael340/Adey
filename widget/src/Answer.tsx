@@ -8,7 +8,7 @@ type Props = {
   onGrow?: () => void;
 };
 
-const links = /(!?)\[(button:)?([^\[\]\n]*)\]\((https?:\/\/[^\s<>()]+)\)|https?:\/\/[^\s<>()]*[^\s<>().,!?:;]/gi;
+const links = /(!?)\[(button:)?([^\[\]\n]*)\]\((https?:\/\/[^\s<>()]+)\)|https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,!?:;*።،؟]|\([^\s<>()]*\))/gi;
 
 function richText(message: string, onGrow?: () => void) {
   const parts = [];

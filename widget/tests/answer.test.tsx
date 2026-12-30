@@ -48,3 +48,13 @@ test("honors reduced motion", () => {
   const ui = render(<Answer message={message} sourceLabel="Sources" animate />);
   expect(ui.getByText(message)).toBeTruthy();
 });
+
+test("keeps balanced parentheses in links and leaves surrounding punctuation outside", () => {
+  const ui = render(<Answer
+    message="https://example.org/menu። **https://x** https://x/a، https://x/b؟ (https://x/Tea_(drink))."
+    sourceLabel="Sources"
+  />);
+  expect(ui.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual([
+    "https://example.org/menu", "https://x", "https://x/a", "https://x/b", "https://x/Tea_(drink)",
+  ]);
+});
