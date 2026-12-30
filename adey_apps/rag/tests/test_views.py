@@ -187,6 +187,67 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
     assert logged_in_client.get(url).status_code == 200
 
 
+SESSION = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def widget_get(client, chat):
+    chat.allowed_urls = ["https://shop.example/"]
+    chat.save()
+
+    def get(origin="https://shop.example", **params):
+        return client.get(reverse("chat-bot", args=[chat.identifier]), params, HTTP_ORIGIN=origin)
+
+    return get
+
+
+def test_widget_gets_a_session_id_and_the_assistant_settings(widget_get, chat):
+    chat.widget_language, chat.widget_position, chat.intro_text = "am", "left", "Welcome"
+    chat.save()
+
+    response = widget_get()
+
+    assert response.data["session_id"] == response.cookies["user_session_id"].value
+    assert response.data["language"] == "am"
+    assert response.data["position"] == "left"
+    assert response.data["intro_text"] == "Welcome"
+
+
+def test_widget_session_id_brings_back_the_conversation_without_a_cookie(widget_get, chat):
+    Message.objects.create(chat=chat, session_id=SESSION, message="mine", message_type="HUMAN")
+    Message.objects.create(chat=chat, session_id="other", message="not mine", message_type="HUMAN")
+
+    response = widget_get(session_id=SESSION)
+
+    assert response.data["session_id"] == SESSION
+    assert [m["message"] for m in response.data["messages"]] == ["mine"]
+
+
+def test_query_session_takes_precedence_over_cookie(widget_get, client):
+    client.cookies["user_session_id"] = "from-cookie"
+    assert widget_get(session_id=SESSION).data["session_id"] == SESSION
+
+
+@pytest.mark.parametrize("params", [{}, {"session_id": "../x"}])
+def test_cookie_session_loads_history_without_exposing_id(widget_get, client, chat, params):
+    Message.objects.create(chat=chat, session_id="from-cookie", message="mine", message_type="HUMAN")
+    client.cookies["user_session_id"] = "from-cookie"
+
+    response = widget_get(**params)
+
+    assert "session_id" not in response.data
+    assert len(response.data["messages"]) == 1
+
+
+def test_malformed_session_id_is_replaced(widget_get):
+    assert widget_get(session_id="../x").data["session_id"] != "../x"
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", ""])
+def test_widget_is_refused_on_other_sites(widget_get, origin):
+    assert widget_get(origin=origin).status_code == 403
+
+
 def test_inbox_marks_conversations_waiting_for_a_person(logged_in_client, user_with_password, chat_factory, mocker):
     mocker.patch("adey_apps.rag.person_request.send_person_alert")
     chat, other = chat_factory.create_batch(2, user=user_with_password)

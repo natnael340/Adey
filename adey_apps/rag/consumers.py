@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qsl
 
 from asgiref.sync import async_to_sync
 from channels.consumer import SyncConsumer
@@ -15,8 +16,8 @@ from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
 from adey_apps.rag.person_request import note_failure, owner_group
 from adey_apps.rag.serializers import SessionMessageSerializer
-from adey_apps.adey_commons.permissions import has_chat_request_permission
-from adey_apps.rag.utils import key_value_to_dict
+from adey_apps.adey_commons.permissions import has_chat_request_permission, origin_allowed
+from adey_apps.rag.utils import key_value_to_dict, visitor_session_id
 from adey_apps.users.models import User
 import logging
 
@@ -53,19 +54,16 @@ class ChatConsumer(JsonWebsocketConsumer):
         
         self.chat_id = self.scope["url_route"]["kwargs"]["chat_id"]
         cookie = headers.get(b"cookie", None)
-        
-        if cookie:
-            cookie = key_value_to_dict(cookie.decode("utf-8"))
-            if cookie.get("user_session_id"):
-                self.session_id = cookie.get("user_session_id")
-            else:
-                raise DenyConnection("Session ID not set")
-        else:
-            raise DenyConnection("Unauthorized")
+        self.session_id = visitor_session_id(
+            dict(parse_qsl(self.scope.get("query_string", b"").decode())),
+            key_value_to_dict(cookie.decode("utf-8")) if cookie else {},
+        )
+        if not self.session_id:
+            raise DenyConnection("Session ID not set")
 
         try:        
             chat = Chat.objects.get(identifier=self.chat_id)
-            if not self.check_permission(headers, chat):
+            if not origin_allowed(headers.get(b"origin", b"").decode(), chat):
                 raise DenyConnection("Origin denied.")
             
             self.chat = chat
@@ -91,17 +89,6 @@ class ChatConsumer(JsonWebsocketConsumer):
         except Chat.DoesNotExist:
             raise DenyConnection("Chat with this identifier does not exist.")
     
-    def check_permission(self, headers, chat: Chat):
-        origin = headers.get(b'origin', b"").decode()
-        if origin in settings.FRONTEND_URLS:
-            return True
-        if origin and not origin.endswith("/"):
-            origin += "/"
-            
-        if origin in settings.FRONTEND_URLS:
-            return True
-        return origin in chat.allowed_urls
-
 
     def disconnect(self, code):
         if self.group:

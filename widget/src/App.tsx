@@ -1,276 +1,189 @@
-import { useEffect, useRef, useState } from "react";
-import { IoMdChatbubbles, IoMdClose, IoMdSend } from "react-icons/io";
-import { MdMicNone } from "react-icons/md";
-import { FaPhone } from "react-icons/fa";
-import Message from "./components/Message";
-import useWebSocket from "react-use-websocket";
-import "./App.css";
-import { MessageType, ProfileType } from "./types";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Conversation } from "./api";
+import { translate } from "./i18n";
+import { DEFAULT_THEME, themeVars } from "./theme";
+import type { Frame, Message, Settings } from "./types";
 
-import { HUMAN, AI } from "./constants";
-const CHAT_ID: string | null =
-  document
-    .querySelector("meta[name='adey_chat_id']")
-    ?.getAttribute("content") || null;
-const App = () => {
-  if (!CHAT_ID) {
-    throw new Error("adey_chat_id meta property is not set");
-  }
-  const [showChatBot, setShowChatBot] = useState<boolean>(false);
-  const chat_window = useRef<HTMLDivElement>(null);
-  const [message, setMessage] = useState<string>("");
-  const [online, setOnline] = useState<boolean>(false);
-  const [messages, setMessages] = useState<MessageType[]>([]);
-  const [unseenCount, setUnseenCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [chatProfile, setChatProfile] = useState<ProfileType>({
-    assistant_name: "",
-    assistant_role: "",
-  });
-  const [thinking, setThinking] = useState<boolean>(false);
+const ChatIcon = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+);
+const CloseIcon = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M18 6 6 18M6 6l12 12" />
+  </svg>
+);
+const SendIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M2 21 23 12 2 3v7l15 2-15 2z" />
+  </svg>
+);
 
-  const { sendJsonMessage } = useWebSocket(
-    `wss://${import.meta.env.VITE_BACKEND_DOMAIN}/rag/${CHAT_ID}/messages/`,
-    {
-      onOpen: () => {
-        setOnline(true);
-      },
-      onClose: () => {
-        setOnline(false);
-      },
-      onMessage: (e) => {
-        const data = JSON.parse(e.data);
-        setThinking(false);
-        setMessages([
-          ...messages,
-          {
-            message: data.message,
-            message_type: AI,
-            seen: showChatBot,
-          },
-        ]);
-        if (showChatBot) {
-          sendJsonMessage({
-            type: "instruction",
-            action: "message_seen",
-          });
-        }
-      },
-    },
-    !loading && chatProfile.assistant_name !== ""
+export function App({ chatId, settings }: { chatId: string; settings: Settings }) {
+  const [open, setOpen] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [unread, setUnread] = useState(settings.unread_messages_count);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<Message[]>(
+    settings.messages.length ? settings.messages : [{ message: settings.intro_text, sender: "AI" }]
+  );
+  const root = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+
+  const onFrame = useRef<(frame: Frame) => void>(() => {});
+  onFrame.current = (frame) => {
+    if (frame.type === "error") {
+      setError(frame.message ?? "");
+    } else if (!frame.type) {
+      // the greeting, saved when the chat first opens; it is already on screen from the settings
+      conversation.markSeen();
+    } else if (frame.type === "message" && frame.message) {
+      const message: Message = { message: frame.message, sender: frame.sender ?? "AI" };
+      setMessages((current) => [...current, message]);
+      if (open) conversation.markSeen();
+      else setUnread((count) => count + 1);
+    }
+  };
+  const conversation = useMemo(
+    () => new Conversation(chatId, settings.session_id, (frame) => onFrame.current(frame), setConnected),
+    []
   );
 
   useEffect(() => {
-    if (chat_window.current) {
-      chat_window.current.scrollTop = chat_window.current.scrollHeight;
-    }
-  }, [messages]);
-
-  useEffect(() => {
-    if (showChatBot && unseenCount !== 0) {
-      sendJsonMessage({
-        type: "instruction",
-        action: "message_seen",
-      });
-      setUnseenCount(0);
-    }
-  }, [showChatBot]);
-
-  const isAllowed = (allowed_urls: string[]) => {
-    return allowed_urls.some((url) => {
-      const regexp = new RegExp("^" + url.replace(/\*/g, ".*") + "$");
-      return regexp.test(window.location.href);
-    });
-  };
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const response = await fetch(
-          `${import.meta.env.VITE_BACKEND_PROTOCOL}://${
-            import.meta.env.VITE_BACKEND_DOMAIN
-          }/api/v1/rag/chat_bot/${CHAT_ID}/`,
-          {
-            method: "GET",
-            credentials: "include",
-          }
-        );
-        if (!response.ok) throw new Error("Request failed");
-        const data = await response.json();
-        if (isAllowed(data.allowed_urls)) {
-          const msgs = data.messages.map((msg: MessageType) => ({
-            message: msg.message,
-            message_type: msg.message_type,
-            seen: showChatBot,
-          }));
-
-          setChatProfile({
-            assistant_name: data.assistant_name,
-            assistant_role: data.assistant_role,
-            assistant_pic: data.assistant_pic,
-          });
-          setUnseenCount(data.unread_messages_count);
-          setMessages(msgs);
-        }
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    })();
+    // someone who has chatted before may get a reply from the team while the chat is closed
+    if (settings.messages.length) conversation.connect();
   }, []);
 
-  const sendMessage = () => {
-    sendJsonMessage({
-      type: "message",
-      message: message,
-    });
-    const d = {
-      message: message,
-      message_type: HUMAN,
-      seen: true,
+  useEffect(() => {
+    if (!open) return;
+    conversation.connect();
+    if (unread) conversation.markSeen();
+    setUnread(0);
+    input.current?.focus();
+
+    // on a phone the keyboard covers the page instead of resizing it
+    const viewport = window.visualViewport;
+    const fit = () => {
+      if (!viewport) return;
+      root.current?.style.setProperty("--viewport-height", `${viewport.height}px`);
+      root.current?.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
     };
-    setMessages([...messages, d]);
-    setMessage("");
-    setThinking(true);
+    fit();
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      // here, not on click: removing the panel would take the focus away again
+      launcher.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    log.current?.scrollTo?.(0, log.current.scrollHeight);
+  }, [messages, open]);
+
+  const send = () => {
+    const message = draft.trim();
+    if (!message) return;
+    setMessages((current) => [...current, { message, sender: "HUMAN" }]);
+    setDraft("");
+    setError("");
+    conversation.sendMessage(message);
+    input.current?.focus();
   };
 
-  if (!loading && chatProfile.assistant_name != "") {
-    return (
-      <div className="fixed bottom-6 right-6 flex flex-col items-end gap-y-3 z-[999]">
-        <div
-          className={`${
-            showChatBot
-              ? "h-[30rem] w-[22rem] rounded-lg bg-white shadow-lg flex flex-col"
-              : "hidden"
-          }`}
-        >
-          <div className="flex flex-row items-center justify-between w-full bg-[#EDD447] px-4 py-2 rounded-t-lg">
-            <div className="flex flex-row items-center gap-x-2 py-1">
-              {chatProfile.assistant_pic ? (
-                <div className="w-10 h-10 relative">
-                  <img
-                    src={chatProfile.assistant_pic}
-                    width={100}
-                    height={100}
-                    className="rounded-full h-10 w-10"
-                    alt="assistant"
-                  />
-                  <div
-                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ${
-                      online ? "bg-[#22A900]" : "bg-gray-400"
-                    }`}
-                  ></div>
-                </div>
-              ) : (
-                <div className="h-10 w-10 bg-orange-500 bg-opacity-30">
-                  <span>
-                    {chatProfile.assistant_name !== ""
-                      ? chatProfile.assistant_name.charAt(0)
-                      : "X"}
-                  </span>
-                </div>
-              )}
+  // The customer's site sees keys typed in here as typed on the page, which would trigger its shortcuts.
+  const keepKeys = (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.type === "keydown" && event.key === "Escape" && open) setOpen(false);
+  };
 
-              <div className="flex flex-col gap-y-0 justify-center">
-                <h3 className="text-base font-bold  my-0 py-0 capitalize text-[#363636]">
-                  {chatProfile.assistant_name}
-                </h3>
-                <span className="text-xs text-gray-500 my-0 py-0">
-                  {online ? "online" : "offline"}
-                </span>
+  const t = translate(settings.language);
+  const theme = settings.preference?.preferences ?? DEFAULT_THEME;
+  const placeholder = settings.language === "en" ? theme.chatBox.inputPlaceholderText : t.placeholder;
+
+  return (
+    <div
+      ref={root}
+      class={`root ${settings.position} ${open ? "open" : ""}`}
+      style={themeVars(theme)}
+      lang={settings.language}
+      dir={settings.language === "ar" ? "rtl" : "ltr"}
+      onKeyDown={keepKeys}
+      onKeyUp={keepKeys}
+      onKeyPress={keepKeys}
+    >
+      {open && (
+        <section class="panel" role="dialog" aria-label={settings.assistant_name}>
+          <header class="header">
+            {settings.assistant_pic ? (
+              <img class="avatar" src={settings.assistant_pic} alt="" />
+            ) : (
+              <span class="avatar" aria-hidden="true">
+                {settings.assistant_name.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <div class="who">
+              <div class="name">{settings.assistant_name}</div>
+              <div class="status" role="status">
+                {connected ? t.connected : t.disconnected}
               </div>
             </div>
-            <button className="w-5 h-5">
-              <FaPhone size={20} color="#363636" />
+            <button type="button" class="close" aria-label={t.close} onClick={() => setOpen(false)}>
+              <CloseIcon />
             </button>
-          </div>
-          <div
-            className="bg-[#F8F9FC] px-5 flex-1 overflow-y-scroll"
-            ref={chat_window}
-          >
-            {messages.map((message, idx) => (
-              <Message
-                key={`message_${idx}`}
-                message={message.message}
-                message_type={message.message_type}
-                thinking={false}
-              />
+          </header>
+          <div class="messages" role="log" aria-label={settings.assistant_name} tabIndex={0} ref={log}>
+            {messages.map(({ message, sender }, index) => (
+              <div key={index} class={`message ${sender.toLowerCase()}`} dir="auto">
+                {sender === "HUMAN" && <span class="sr-only">{t.you} </span>}
+                {sender === "AGENT" && <bdi>{t.team} </bdi>}
+                {message}
+              </div>
             ))}
-            {thinking ? (
-              <Message message="" message_type={AI} thinking={true} />
-            ) : (
-              <></>
-            )}
           </div>
-          <div className="flex flex-row items-center bg-white h-12 rounded-b-lg">
-            <textarea
-              className="flex-1 px-3 py-2 resize-none  rounded-bl-lg border-transparent !outline-none focus:border-transparent focus:ring-0 focus:outline-transparent h-full placeholder:text-[#959595]"
-              name="message"
-              placeholder="Type your question"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  sendMessage();
-                }
-              }}
-              aria-multiline
-            />
-            <button
-              onClick={sendMessage}
-              className={` justify-center items-center mr-2 ${
-                message.length > 0 ? "flex" : "hidden "
-              }`}
-            >
-              <IoMdSend className={`text-[#EDD447]`} size={26} />
-            </button>
-            <button
-              onClick={sendMessage}
-              className={`justify-center items-center mr-2 ${
-                message.length > 0 ? "hidden" : "flex"
-              }`}
-            >
-              <MdMicNone className="text-[#959595]" size={26} />
-            </button>
-          </div>
-        </div>
-        <div
-          className="relative bg-gradient-to-b from-[#FFA751] to-[#FFE259] w-16 h-16 rounded-full flex items-center justify-center cursor-pointer"
-          onClick={() => setShowChatBot(!showChatBot)}
-        >
-          <div>
-            <IoMdChatbubbles
-              size={30}
-              color="#fff"
-              className={`transition ease-in-out delay-75 ${
-                showChatBot ? "scale-0 rotate-90 h-0" : ""
-              }`}
-            />
-            <IoMdClose
-              size={30}
-              color="#fff"
-              className={`transition-transform ease-in-out delay-75 ${
-                showChatBot ? "scale-100 -rotate-90" : "rotate-90 scale-0 h-0"
-              }`}
-            />
-          </div>
-          {unseenCount !== 0 ? (
-            <div className="absolute top-0 right-0 w-5 h-5 rounded-full bg-red-500 text-center text-white flex items-center justify-center">
-              <span className="text-white text-xs font-semibold">
-                {unseenCount}
-              </span>
+          {error && (
+            <div class="error" role="alert">
+              {error}
             </div>
-          ) : (
-            <></>
           )}
-        </div>
-      </div>
-    );
-  } else {
-    return <></>;
-  }
-};
-
-export default App;
+          <div key="composer" class="composer">
+            <textarea
+              ref={input}
+              rows={1}
+              dir="auto"
+              aria-label={placeholder}
+              placeholder={placeholder}
+              value={draft}
+              onInput={(event) => setDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+                event.preventDefault();
+                send();
+              }}
+            />
+            <button type="button" class="send" aria-label={t.send} disabled={!draft.trim()} onClick={send}>
+              <SendIcon />
+            </button>
+          </div>
+        </section>
+      )}
+      <button
+        type="button"
+        ref={launcher}
+        class="launcher"
+        aria-expanded={open}
+        aria-label={open ? t.close : unread ? `${t.open}. ${t.unread} ${unread}` : t.open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <CloseIcon /> : <ChatIcon />}
+        {unread > 0 && <span class="badge">{unread}</span>}
+      </button>
+    </div>
+  );
+}
