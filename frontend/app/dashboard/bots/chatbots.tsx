@@ -14,31 +14,30 @@ type ParamType = {
 const ChatBots = ({ initialData }: ParamType) => {
   const [chats, setChats] = useState<ChatType[] | []>(initialData);
   let { botAdded, setBotAdded, api, toggleFormOpen } = useContext(Context);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState<boolean>(false);
 
   const fetchChatBots = async (_api: Api) => {
     try {
+      setLoading(true);
       const data = await _api.get_chatbots();
+      setFailed(false);
       setChats(data);
     } catch (error) {
-      console.error(error);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (chats.length == 0) {
-      setChats(initialData);
-    }
-  }, []);
-
-  useEffect(() => {
     if (botAdded) {
       if (api) fetchChatBots(api);
       setBotAdded(false);
     }
-  }, [botAdded]);
+  }, [api, botAdded, setBotAdded]);
+
+  if (failed) return <p role="alert">Could not refresh your bots. Reload the page to see your new bot.</p>;
 
   if (loading) {
     return (

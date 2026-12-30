@@ -338,8 +338,13 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     assistant_picture_url = serializers.SerializerMethodField()
     assistant_characters = AssistantCharacterSerializer(many=True)
     resources = serializers.SerializerMethodField()
+    available_tools = serializers.SerializerMethodField()
     tools = AgentToolSerializer(many=True, read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+
+    def get_available_tools(self, obj):
+        tools = AgentTool.objects.filter(tool_type=AgentTool.ToolTypeChoices.RAG)
+        return AgentToolSerializer(tools, many=True).data
 
     class Meta:
         model = Chat
@@ -357,6 +362,7 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "allowed_urls",
             "status",
             "tools",
+            "available_tools",
             "preference",
             "intro_text",
             "widget_language",

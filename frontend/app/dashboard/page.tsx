@@ -1,8 +1,6 @@
 import {
   BotMessageSquare,
   CircleUser,
-  TrendingUp,
-  ChevronRight,
   Users,
   MessageSquareMore,
   Sparkles,
@@ -89,13 +87,6 @@ const Page = async () => {
       iconColor: "text-amber-500",
     },
     {
-      icon: <TrendingUp />,
-      label: "Sales Bots",
-      value: 0,
-      bgColor: "bg-emerald-50",
-      iconColor: "text-emerald-500",
-    },
-    {
       icon: <CircleUser />,
       label: "Total Sessions",
       value: data?.total_sessions_count ?? 0,
@@ -127,14 +118,20 @@ const Page = async () => {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {stats.map((stat, idx) => (
             <StatCard key={idx} {...stat} />
           ))}
         </div>
 
         {/* Chart */}
-        <Chart data={data} />
+        {data.total_messages_count > 0 ? (
+          <Chart data={data} />
+        ) : (
+          <a className="block font-medium text-blue-700 underline" href="/dashboard/bots">
+            {data.total_chat_bots_count ? "Open a bot to add it to your website" : "Create your first bot"}
+          </a>
+        )}
 
         {/* Bottom Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -149,7 +146,7 @@ const Page = async () => {
               </p>
             </div>
 
-            {data?.chat_statistics && data.chat_statistics.length > 0 ? (
+            {data.total_messages_count > 0 && data.chat_statistics.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-6">
                 <div className="space-y-4 order-2 sm:order-1">
                   {data.chat_statistics.map((_chat, idx) => {
@@ -220,7 +217,7 @@ const Page = async () => {
             </div>
 
             {/* Plan Card */}
-            <div className="flex justify-between items-center p-4 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 mb-6 cursor-pointer hover:from-blue-100 hover:to-indigo-100 transition-colors group">
+            <div className="flex justify-between items-center p-4 rounded-xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 mb-6">
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-xl bg-white shadow-sm flex justify-center items-center">
                   <Users className="text-blue-500" size={24} />
@@ -237,10 +234,6 @@ const Page = async () => {
                   </p>
                 </div>
               </div>
-              <ChevronRight
-                size={20}
-                className="text-gray-400 group-hover:text-gray-600 transition-colors"
-              />
             </div>
 
             {/* Usage Bars */}
@@ -251,16 +244,6 @@ const Page = async () => {
                 max={data?.user_plan.max_chatbot ?? 0}
                 color="bg-amber-500"
                 bgColor="bg-amber-100"
-              />
-              <CustomProgressBar
-                label="Allowed URLs"
-                current={4}
-                max={
-                  (data?.user_plan.max_webapp_per_bot ?? 0) *
-                  (data?.user_plan.max_chatbot ?? 0)
-                }
-                color="bg-violet-500"
-                bgColor="bg-violet-100"
               />
               <CustomProgressBar
                 label="Requests / Month"
