@@ -23,9 +23,14 @@ _BRACKETS = re.compile(r"[\[［【](?P<label>[^\[\]［］【】]*)[\]］】]")
 _BRACKET_ENTITY = re.compile(r"&(?:#0*9[13]|#x0*5[bd]|[lr](?:brack|sqb));", re.IGNORECASE)
 _MARKER_LINE_END = re.compile(r"[ \t]*\r?\n")
 _LINK_TARGET = re.compile(r'\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"\n]*")?\)')
+_MARKER_LABELS = {"internal", "internalnote", "internalnotes", "internalonly", "internaluse", "internaluseonly"}
+_INTERNAL_TITLE = re.compile(
+    r"(?<![^\W_])(?:(?:staff|employees?) director(?:y|ies)|payroll|salar(?:y|ies)"
+    r"|supplier (?:costs?|prices?|pricing)|cost prices?)(?![^\W_])".replace(" ", r"[\s_-]+"),
+    re.IGNORECASE,
+)
 _LOOKS_INTERNAL = re.compile(
     r"(?<![^\W_])(?:(?:strictly |company )?confidential|(?:internal|staff|employees?)(?: use)? only|internal use"
-    r"|(?:staff|employees?) director(?:y|ies)|payroll|salar(?:y|ies)|supplier (?:costs?|prices?|pricing)|cost prices?"
     r"|internal (?:notes?|memo|documents?|contacts?|directory|pric(?:es?|ing))|meeting (?:notes|minutes)"
     r"|(?:do not|don't|not to be|must not be) (?:be )?(?:shared?|distributed?|announced?|disclosed?|forward(?:ed)?)"
     r"|not for (?:customers|the public|public release|distribution)|unannounced|under embargo)(?![^\W_])".replace(" ", r"[\s_-]+"),
@@ -43,17 +48,23 @@ def strip_internal(text: str, metadata: dict | None = None) -> str:
         # Normalize only the label. HTML closing tags must never count as a closing slash.
         label = unicodedata.normalize("NFKC", html.unescape(match["label"])).casefold()
         if kind == "JSON":
+            # Pretty-printed arrays span lines. Literal newlines inside JSON strings are escaped.
+            if "\n" in match["label"]:
+                continue
             # Consume escaped backslashes in pairs before interpreting whitespace escapes.
             label = re.sub(r"\\[\\nrtfb]", "", label)
         label = re.sub(r"<[^<>]*>", "", label)
+        label = label.partition(":")[0]
         label = re.sub(r"[^a-z0-9/]", "", label.replace("⁄", "/").replace("∕", "/"))
         closing = label.startswith("/")
-        if not label.lstrip("/").startswith("internal"):
+        if label.lstrip("/") not in _MARKER_LABELS:
             continue
         if kind in ("MD", "HTML") and not closing and not depth and _LINK_TARGET.match(text, match.end()):
             continue
 
         before = text[start:match.start()]
+        if before.endswith("\\"):
+            before = before[:-1]
         start = match.end()
         if depth or closing:
             public.append("\f" * before.count("\f"))
@@ -89,7 +100,9 @@ def find_internal_hint(resource: Resource, docs: list[Document]) -> str:
     """The first phrase suggesting customers should not see this document, or an empty string."""
     if any(d.metadata.get("unclosed_internal") for d in docs):
         return "Unclosed [internal] marker"
-    match = _LOOKS_INTERNAL.search("\n".join([resource.name, *(d.page_content for d in docs)]))
+    match = _INTERNAL_TITLE.search(resource.name) or _LOOKS_INTERNAL.search(resource.name)
+    if not match:
+        match = _LOOKS_INTERNAL.search("\n".join(d.page_content for d in docs))
     return " ".join(match[0].split())[:100] if match else ""
 
 

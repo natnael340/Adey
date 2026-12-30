@@ -29,7 +29,7 @@ def link_chunks_to_versions(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("rag", "0032_alter_message_message_type"),
+        ("rag", "0034_message_unanswered"),
     ]
 
     operations = [

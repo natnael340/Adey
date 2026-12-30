@@ -267,3 +267,35 @@ def test_parentheses_in_plain_text_do_not_turn_a_marker_into_a_link(db, resource
     docs = load_resource(resource)
     assert "secret" not in docs[0].page_content
     assert "unclosed" in find_internal_hint(resource, docs).lower()
+
+
+@pytest.mark.parametrize("kind, text", [
+    ("TXT", "[Internal medicine]"),
+    ("MD", "[Internal Medicine][1]"),
+    ("MD", "![Internal view](my pic.png)"),
+    ("HTML", '<a href="/my page">Internal Medicine</a>'),
+    ("HTML", '<script>var a=["internal",1]</script>'),
+    ("JSON", '{"departments":["Internal medicine","Cardiology"],"h":"Public"}'),
+    ("JSON", '{"departments":["internal"],"h":"Public"}'),
+])
+def test_ordinary_brackets_keep_public_content(db, resource_factory, kind, text):
+    content = text if kind == "JSON" else text + " Public"
+    resource = resource_factory(name="FAQ", document_type=kind, document=ContentFile(content.encode(), name="f"))
+    docs = load_resource(resource)
+    assert "Public" in docs[0].page_content
+    assert not find_internal_hint(resource, docs)
+
+
+def test_escaped_markers_leave_no_backslashes():
+    assert strip_internal(r"Open \[internal\]secret\[/internal\] today") == "Open  today"
+
+
+def test_inline_private_note_is_still_hidden():
+    assert "secret" not in strip_internal("[internal: secret]")
+
+
+@pytest.mark.parametrize("text", ["We run payroll", "Proof of salary", "See the staff directory",
+                                  "Buy at cost price", "Compare supplier costs"])
+def test_sensitive_title_words_do_not_warn_in_prose(db, resource_factory, text):
+    resource = resource_factory(name="FAQ", document_type="TXT", document=ContentFile(text.encode(), name="f"))
+    assert not find_internal_hint(resource, load_resource(resource))

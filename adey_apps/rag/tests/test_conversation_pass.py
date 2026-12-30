@@ -24,6 +24,7 @@ def test_replies_with_llm_text(chat):
     prompt = system_prompt(llm)
     assert chat.business_name in prompt and chat.assistant_name in prompt
     assert "Never state facts" in prompt and "Never say you did, checked, escalated" in prompt
+    assert "Never write content, give recommendations or answer general questions" in prompt
 
 
 def test_history_and_question_follow_the_prompt(chat):

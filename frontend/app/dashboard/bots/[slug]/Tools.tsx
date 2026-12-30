@@ -371,9 +371,9 @@ function Tools({ initialData, tools: agent_tools }: ParamType) {
                                     className="mt-2 flex items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
                                   >
                                     <span>
-                                      This looks internal: it contains “
-                                      {resource.internal_hint}”. Customers can
-                                      get answers from it.
+                                      {resource.internal_hint === "Unclosed [internal] marker"
+                                        ? "[internal] is never closed, so everything after it is hidden from customers."
+                                        : `This looks internal because it contains “${resource.internal_hint}”. Customers can get answers from it.`}
                                     </span>
                                     <Button
                                       variant="outline"

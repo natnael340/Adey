@@ -24,8 +24,7 @@ def test_run_refuses_when_nothing_retrieved(db, chat, mocker):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
     llm = ScriptedLLM()
     result = RagPass(chat, llm=llm).run("anything", "s", [])
-    assert result.answer == RAG_REFUSAL.format(company_name=chat.business_name) and result.sources == []
-    assert result.refused
+    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name) and result.sources == []
     assert llm.calls == []
 
 
@@ -33,8 +32,7 @@ def test_run_refuses_greeting_without_generating(db, chat, mocker):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=CHUNKS)
     llm = ScriptedLLM(PassageSelection(ids=[]))
     result = RagPass(chat, llm=llm).run("hi", "s", [])
-    assert result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
-    assert result.refused
+    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
     assert len(llm.calls) == 1
 
 
@@ -48,9 +46,8 @@ def test_run_refuses_greeting_without_generating(db, chat, mocker):
 def test_run_refuses_invalid_answers(db, chat, mocker, answer):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=CHUNKS)
     result = RagPass(chat, llm=ScriptedLLM(PassageSelection(ids=["P1"]), answer)).run("q", "s", [])
-    assert result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
+    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
     assert result.sources == []
-    assert result.refused
 
 
 def test_condense_uses_history_only_when_present(db, chat):
@@ -98,3 +95,7 @@ def test_answer_step_uses_its_own_model(db, chat, settings, mocker):
     mocker.patch("adey_apps.rag.rag_pass.ChatOpenAI", side_effect=lambda model, temperature: model)
     rag = RagPass(chat)
     assert (rag.fast_llm, rag.answer_llm) == ("cheap-model", "strong-model")
+
+
+def test_model_compares_the_request_with_the_answer_before_judging():
+    assert list(GroundedAnswer.model_fields) == ["answer", "citations", "asked_for", "given", "answerable"]

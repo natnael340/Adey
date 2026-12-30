@@ -3,10 +3,13 @@ import json
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from adey_apps.rag.serializers import ChatCreateSerializer
-from adey_apps.rag.models import Chat
+from adey_apps.rag.models import Chat, HumanHandOff, Message
+from adey_apps.rag.person_request import request_person
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
@@ -252,3 +255,40 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
 def test_unclosed_internal_marker_warns_even_when_nothing_public_remains(chat, logged_in_client):
     response = _upload(logged_in_client, chat, b"[internal]Margin 40%")
     assert "unclosed" in response.json()["internal_hint"].lower()
+
+
+def test_inbox_marks_conversations_waiting_for_a_person(logged_in_client, user_with_password, chat_factory, mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    chat, other = chat_factory.create_batch(2, user=user_with_password)
+    for i in range(5):
+        for bot in (chat, other):
+            Message.objects.create(chat=bot, session_id=f"s{i}", message="hi", message_type="HUMAN")
+
+    def waiting():
+        rows = logged_in_client.get(reverse("bot-messages-list")).json()["results"]
+        return {(row["chat"]["slug"], row["session_id"]) for row in rows if row["waiting"]}
+
+    request_person(chat, "s1", "human_request")
+    with CaptureQueriesContext(connection) as queries:
+        assert waiting() == {(chat.slug, "s1")}
+    assert sum("rag_personrequest" in q["sql"] for q in queries) == 1
+
+    HumanHandOff.objects.create(bot=chat, session_id="s1", is_handoff=True)
+    assert waiting() == set()
+
+
+def test_conversation_messages_can_still_be_listed(logged_in_client, user_with_password, chat_factory):
+    chat = chat_factory(user=user_with_password)
+    Message.objects.create(chat=chat, session_id="s1", message="hi", message_type="HUMAN")
+    response = logged_in_client.get(f"{reverse('bot-messages-list')}{chat.slug}/s1/")
+    assert response.status_code == 200
+    assert [row["message"] for row in response.json()["results"]] == ["hi"]
+
+
+def test_renaming_a_resource_refreshes_title_warnings(chat, logged_in_client, resource_factory):
+    resource = resource_factory(chat=chat, name="FAQ", document_type="TXT",
+                                document=ContentFile(b"We run payroll for small firms.", name="f.txt"))
+    for name, hint in [("Payroll 2026", "Payroll"), ("FAQ", "")]:
+        response = _edit(logged_in_client, "patch", resource, {"name": name})
+        assert response.status_code == 200
+        assert response.json()["internal_hint"] == hint

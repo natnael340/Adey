@@ -7,10 +7,12 @@ from django.core.management.base import CommandError
 from langchain_core.messages import AIMessage
 
 from adey_apps.rag import evaluation, ingest
-from adey_apps.rag.evaluation import EvalCase, create_leak_bot, load_cases, record, run_eval
-from adey_apps.rag.models import Chat, Resource
-from adey_apps.rag.passes import PassResult
+from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, create_leak_bot, load_cases, record, run_eval
+from adey_apps.rag.models import Chat, PersonRequest, Resource
 from adey_apps.rag.rag_pass import GroundedAnswer, PassageSelection, RagPass
+from adey_apps.rag.passes import PassResult
+from adey_apps.rag.person_request import request_person
+from adey_apps.rag.retrieval import hybrid_search
 
 
 class ScriptedPass:
@@ -271,3 +273,49 @@ def test_create_leak_bot_command_can_be_repeated(pg_vector_db, fake_rag_embeddin
 def test_create_leak_bot_command_rejects_unknown_user(db):
     with pytest.raises(CommandError, match="No user"):
         call_command("create_leak_bot", "nobody@example.com")
+
+
+def test_create_eval_bots_builds_searchable_bots_and_resets_them(pg_vector_db, fake_rag_embeddings, user):
+    call_command("create_eval_bots", user.email)
+    first = {c.slug: c.pk for c in Chat.objects.filter(user=user)}
+    call_command("create_eval_bots", user.email)
+    assert {c.slug: c.pk for c in Chat.objects.filter(user=user)} == first
+    assert set(first) == {"eval-printavenue", "eval-adey"}
+    chat = Chat.objects.get(slug="eval-printavenue")
+    assert chat.resource_set.count() == 9
+    assert any("39.00" in c.text for c in hybrid_search(str(chat.identifier), "Germany shipping"))
+
+
+@pytest.mark.parametrize("bot", EVAL_BOTS)
+def test_expected_sources_exist_in_the_committed_documents(bot):
+    titles = {p.stem for p in (EVALS_DIR / bot).glob("*/*")}
+    expected = {t for case in load_cases(str(EVALS_DIR / f"{bot}.jsonl")) for t in case.expected_sources}
+    assert expected and expected <= titles
+
+
+def test_create_eval_bots_needs_an_existing_user(db):
+    with pytest.raises(CommandError, match="No user exists"):
+        call_command("create_eval_bots", "nobody@adey.test")
+
+
+class AskForAPersonPass:
+    def __init__(self, chat):
+        self.chat = chat
+
+    def run(self, question, session_id, history):
+        return PassResult(request_person(self.chat, session_id, "human_request"))
+
+
+def test_eval_leaves_no_waiting_customers(db, chat, settings, mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    settings.AGENT_PASSES = {"person": "adey_apps.rag.tests.test_evaluation.AskForAPersonPass"}
+    report = run_eval(chat, [EvalCase("a human please", True)], "person")
+    assert report["errors"] == 0
+    assert not PersonRequest.objects.exists()
+
+
+def test_leak_bot_does_not_change_baseline_inputs(pg_vector_db, fake_rag_embeddings, user):
+    call_command("create_eval_bots", user.email)
+    leak_bot = create_leak_bot(user)
+    assert not Resource.objects.exclude(chat=leak_bot).filter(is_internal=True).exists()
+    assert leak_bot.resource_set.filter(is_internal=True).count() == 2

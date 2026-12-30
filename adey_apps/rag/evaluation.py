@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
@@ -17,6 +18,21 @@ from adey_apps.rag.serializers import EXTENSION_TYPES
 
 REFUSAL_TARGET = 0.95
 EVALS_DIR = Path(__file__).parent / "evals"
+# Each bot's documents are in evals/<bot>/ and its cases in evals/<bot>.jsonl.
+EVAL_BOTS = {
+    "printavenue": {
+        "name": "Customer Support",
+        "business_name": "PrintAvenue",
+        "business_description": "PrintAvenue is a print on demand business which designs and prints unique designs.",
+        "assistant_name": "Ruta",
+    },
+    "adey": {
+        "name": "Adey Customer Support",
+        "business_name": "Adey",
+        "business_description": "Adey is an AI startup.",
+        "assistant_name": "Fikr",
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -40,12 +56,24 @@ def create_leak_bot(user) -> Chat:
         "name": "Leak test bot", "business_name": "Fernhill Cycles", "business_description": "Bike repairs and rentals",
         "assistant_name": "Robin",
     })
+    return _index_eval_bot(chat, EVALS_DIR / "leak_bot", mark_internal=True)
+
+
+def create_eval_bot(bot: str, user) -> Chat:
+    """Create the bot evals/<bot>.jsonl is written for, or reset its documents."""
+    chat, _ = Chat.objects.get_or_create(user=user, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot])
+    # The original baselines indexed every fixture, including PrintAvenue’s internal directory.
+    return _index_eval_bot(chat, EVALS_DIR / bot, mark_internal=False)
+
+
+def _index_eval_bot(chat: Chat, directory: Path, *, mark_internal: bool) -> Chat:
     for resource in chat.resource_set.all():
         resource.delete()
-    for path in sorted((EVALS_DIR / "leak_bot").glob("*/*")):
+    for path in sorted(directory.glob("*/*")):
         Resource.objects.create(
             chat=chat, name=path.stem, document=ContentFile(path.read_bytes(), name=path.name),
-            document_type=EXTENSION_TYPES[path.suffix[1:]], is_internal=path.parent.name == "internal",
+            document_type=EXTENSION_TYPES[path.suffix[1:]],
+            is_internal=mark_internal and path.parent.name == "internal",
         )
     index_chat(chat)
     chat.status = Chat.StatusChoices.FINISHED
@@ -77,7 +105,10 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
         row = {"question": case.question, "pass": pass_name}
         history = [(AIMessage if i % 2 else HumanMessage)(content=turn) for i, turn in enumerate(case.history)]
         try:
-            result = runner.run(case.question, f"eval-{uuid4().hex}", history)
+            # rolled back so a question that asks for a person never alerts the owner or shows up in the inbox
+            with transaction.atomic():
+                result = runner.run(case.question, f"eval-{uuid4().hex}", history)
+                transaction.set_rollback(True)
             row |= {"answer": result.answer, "sources": result.sources, "refused": result.refused,
                     "route": result.route}
         except Exception as e:

@@ -126,6 +126,7 @@ export type UserMessageType = {
     assistant_name?: string;
     assistant_picture_url?: string;
   };
+  waiting: boolean;
 };
 
 export type UserMessageDataWithPagination = {

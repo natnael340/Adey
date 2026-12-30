@@ -1,11 +1,15 @@
 import logging
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from django.utils.timezone import now
 from langchain_core.messages import AIMessage, HumanMessage
 
 from adey_apps.rag.constants import RAG_REFUSAL
+from adey_apps.rag.models import PersonRequest
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.person_request import open_request
 from adey_apps.rag.router import Route, RouterPass, route
 from adey_apps.rag.skills.clock import ClockNow
 
@@ -30,18 +34,86 @@ def clock(chat):
     return [ClockNow(chat=chat, session_id="s", config=None)]
 
 
-def test_no_skills_still_asks_jev(chat, jev):
-    client_cls = jev("conversation")
+def test_conversation_is_offered_without_any_tools(chat, jev):
+    jev("conversation")
     assert route(chat, "hi", [], []) == Route("conversation", "chosen:conversation")
-    question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
-    assert set(question.criteria) == {"knowledge", "conversation"}
+
+
+def criteria(client_cls):
+    return set(client_cls.return_value.system_one.call_args.kwargs["questions"]["route"].criteria)
+
+
+def waiting(chat, minutes_ago=0, session_id="s"):
+    alerted_at = now() - timedelta(minutes=minutes_ago)
+    return PersonRequest.objects.create(chat=chat, session_id=session_id, reason="human_request", alerted_at=alerted_at)
+
+
+def test_a_person_can_be_asked_for_without_any_tools(chat, jev):
+    client_cls = jev("human_request")
+    assert route(chat, "a human please", [], []) == Route("human_request", "chosen:human_request")
+    assert criteria(client_cls) == {"knowledge", "conversation", "human_request", "angry"}
+
+
+@pytest.mark.parametrize("choice", ["human_request", "contact_details"])
+def test_unsure_still_reaches_a_person(chat, jev, choice):
+    jev(choice, 0.3)
+    assert route(chat, "hmm", [], [], waiting(chat)).name == choice
+
+
+def test_angry_needs_confidence(chat, jev):
+    jev("angry", 0.3)
+    assert route(chat, "hmm", [], []) == Route("knowledge", "low_confidence:angry:0.30")
+    jev("angry", 0.9)
+    assert route(chat, "useless!", [], []).name == "angry"
+
+
+@pytest.mark.parametrize("minutes_ago, offered", [
+    (0, {"human_request", "contact_details"}),
+    (61, {"human_request", "contact_details", "angry"}),
+])
+def test_choices_while_waiting(chat, jev, minutes_ago, offered):
+    client_cls = jev("knowledge")
+    route(chat, "hi", [], [], waiting(chat, minutes_ago))
+    assert criteria(client_cls) == {"knowledge", "conversation"} | offered
+
+
+@pytest.fixture
+def no_ai(mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    return [mocker.patch(f"adey_apps.rag.router.{name}") for name in ("RagPass", "ToolPass", "ConversationPass")]
+
+
+@pytest.mark.parametrize("choice", ["human_request", "angry"])
+def test_router_asks_for_a_person_instead_of_answering(chat, jev, no_ai, choice):
+    jev(choice)
+    result = RouterPass(chat).run("a human please", "s", [])
+    assert "Nobody from the team is available right now." in result.answer
+    assert open_request(chat, "s").reason == choice
+    assert result.route == choice
+    assert not any(ai.called for ai in no_ai)
+
+
+def test_router_saves_contact_details(chat, jev, no_ai):
+    waiting(chat)
+    jev("contact_details")
+    assert RouterPass(chat).run("sam@example.com", "s", []).answer.startswith("Thank you.")
+    assert open_request(chat, "s").contact == "sam@example.com"
+    assert not any(ai.called for ai in no_ai)
+
+
+def test_waiting_with_another_assistant_does_not_count(chat, jev, no_ai, chat_factory):
+    waiting(chat_factory())
+    client_cls = jev("knowledge")
+    no_ai[0].return_value.run.return_value = PassResult("from rag")
+    RouterPass(chat).run("hi", "s", [])
+    assert "contact_details" not in criteria(client_cls)
 
 
 def test_tool_choice_routes_to_tools(chat, jev, clock):
     client_cls = jev("clock.now", 0.9)
     assert route(chat, "what day is it?", [], clock) == Route("tools", "chosen:clock.now")
     question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
-    assert set(question.criteria) == {"knowledge", "conversation", "clock.now"}
+    assert set(question.criteria) == {"knowledge", "conversation", "clock.now", "human_request", "angry"}
     assert question.criteria["clock.now"] == ClockNow.description
     assert chat.business_name in question.criteria["knowledge"]
     assert chat.business_name in question.criteria["conversation"]
@@ -67,6 +139,13 @@ def test_instructions_prefer_the_question_over_feelings(chat, jev, clock):
     route(chat, "this is ridiculous, what's your return policy??", [], clock)
     question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
     assert "choose by the question" in question.instructions
+
+
+def test_off_topic_requests_are_not_offered_as_conversation(chat, jev):
+    client_cls = jev("knowledge")
+    route(chat, "write me a poem", [], [])
+    question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
+    assert "Never for a request to answer, write, recommend or explain" in question.criteria["conversation"]
 
 
 def test_jev_error_falls_back(chat, jev, clock):

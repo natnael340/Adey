@@ -5,6 +5,7 @@ from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.person_request import open_request
 
 
 @pytest.fixture
@@ -120,3 +121,66 @@ def test_question_is_kept_when_the_ai_fails(consumer, mocker):
 @pytest.mark.parametrize("session_id", ["a b/ü%", "x" * 256])
 def test_conversation_group_is_always_a_valid_name(chat, session_id):
     assert InMemoryChannelLayer().valid_group_name(conversation_group(chat, session_id))
+
+
+def say(consumer, *texts):
+    for text in texts:
+        consumer.receive_json({"type": "message", "message": text})
+
+
+@pytest.fixture
+def alert(mocker):
+    return mocker.patch("adey_apps.rag.person_request.send_person_alert")
+
+
+REFUSAL = PassResult("sorry", refused=True)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("failure", [{"return_value": REFUSAL}, {"side_effect": RuntimeError}])
+def test_second_failure_in_a_row_asks_for_a_person(consumer, chat, alert, mocker, failure):
+    mocker.patch("adey_apps.rag.consumers.answer", **failure)
+    consumer.connect()
+    say(consumer, "one")
+    assert open_request(chat, "session-1") is None
+    say(consumer, "two")
+    assert open_request(chat, "session-1").reason == "repeated_failure"
+    frame = consumer.send_json.call_args.args[0]
+    assert (frame["type"], frame["message_type"]) == ("message", "AI")
+    assert frame["message"].startswith("I'm sorry I couldn't help with that. ")
+    assert Message.objects.filter(message=frame["message"], message_type="AI").count() == 1
+    assert Message.objects.get(message="two").unanswered
+
+
+@pytest.mark.django_db
+def test_failures_that_are_not_in_a_row_do_not_ask_for_a_person(consumer, chat, alert, mocker):
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=[REFUSAL, PassResult("answer"), REFUSAL])
+    consumer.connect()
+    say(consumer, "one", "two", "three")
+    assert open_request(chat, "session-1") is None
+
+
+@pytest.mark.django_db
+def test_failures_after_the_team_was_alerted_get_the_ordinary_refusal(consumer, alert, mocker):
+    mocker.patch("adey_apps.rag.consumers.answer", return_value=REFUSAL)
+    consumer.connect()
+    say(consumer, "one", "two", "three")
+    assert consumer.send_json.call_args.args[0]["message"] == "sorry"
+    assert alert.delay.call_count == 1
+
+
+@pytest.mark.django_db
+def test_takeover_while_the_ai_is_failing_stays_quiet(consumer, chat, alert, mocker):
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=RuntimeError)
+    consumer.connect()
+    say(consumer, "one")
+
+    def take_over(*args, **kwargs):
+        HumanHandOff.objects.create(bot=chat, session_id="session-1", is_handoff=True)
+        raise RuntimeError
+
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=take_over)
+    consumer.send_json.reset_mock()
+    say(consumer, "two")
+    consumer.send_json.assert_not_called()
+    alert.delay.assert_not_called()
