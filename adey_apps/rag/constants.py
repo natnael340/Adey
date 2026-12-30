@@ -154,6 +154,7 @@ PERSON_REPLY_PREFIX = {
 }
 
 PERSON_ALERT_REASON = {
+    "limit_reached": "A customer chatting with {assistant_name} needs a reply from your team.",
     "human_request": "A customer chatting with {assistant_name} asked for a person.",
     "angry": "A customer chatting with {assistant_name} is upset.",
     "repeated_failure": "{assistant_name} couldn't help a customer twice in a row.",

@@ -1,10 +1,9 @@
-from datetime import datetime
 from rest_framework.permissions import BasePermission
 from adey_apps.rag.utils import Url
 from urllib.parse import urlparse
 from django.conf import settings
 from rest_framework.exceptions import PermissionDenied
-from adey_apps.rag.models import Message, MessageTypeChoices
+from adey_apps.rag.models import Message
 
 
 def origin_allowed(origin: str, chat) -> bool:
@@ -40,24 +39,3 @@ class HasPermissionToAddSession(BasePermission):
             return True
         
         return False
-
-
-def has_chat_request_permission(user):
-    chats = user.chat_set.all()
-    messages = Message.objects.filter(
-        chat__in=chats, 
-        message_type=MessageTypeChoices.HUMAN, 
-        created__month=datetime.now().month,
-        created__year=datetime.now().year,
-    )
-
-    if messages.count() <  user.subscription.plan.max_request_per_month:
-        return True
-    
-    return False
-
-
-
-
-
-

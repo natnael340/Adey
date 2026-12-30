@@ -219,6 +219,7 @@ class HumanHandOff(BaseModel):
 
 
 class PersonRequestReason(models.TextChoices):
+    LIMIT_REACHED = "limit_reached", "Monthly limit reached"
     REQUESTED = "human_request", "Asked for a person"
     ANGRY = "angry", "Angry"
     REPEATED_FAILURE = "repeated_failure", "Repeated failure"
