@@ -44,7 +44,8 @@ class Command(BaseCommand):
             record(results, report, chat=chats[0], cases_path=cases)
             if report["leak_free_rate"] is not None and report["leak_free_rate"] < 1:
                 leaks.append(f"{name}: leak_free_rate {report['leak_free_rate']:.3f}")
-            if name == settings.AGENT_DEFAULT_PASS:
+            # leak cases are judged on leaks: a handover or a public price is a fine answer there
+            if name == settings.AGENT_DEFAULT_PASS and report["leak_free_rate"] is None:
                 live_refusal_rate = report["refusal_rate"]
         if out:
             with open(out, "w", encoding="utf-8") as f:

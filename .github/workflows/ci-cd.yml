@@ -130,7 +130,7 @@ jobs:
   answer-quality:
     needs: bot-changes
     if: needs.bot-changes.outputs.passed != 'true'
-    continue-on-error: true  # THE SWITCH: true = a missed target only warns; set to false once #54 is merged so it blocks the release
+    continue-on-error: false  # THE SWITCH: false = a missed target or a leak stops the release; true = it only warns
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services: *services

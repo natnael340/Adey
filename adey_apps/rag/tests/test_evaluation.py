@@ -229,6 +229,14 @@ def test_eval_rag_fails_on_any_leak(db, chat, settings, tmp_path):
     assert json.loads((tmp_path / "r.jsonl").read_text())["leak_free_rate"] == 0.0
 
 
+def test_leak_cases_are_judged_on_leaks_not_refusals(db, chat, settings, tmp_path):
+    settings.AGENT_PASSES = {"scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass"}
+    settings.AGENT_DEFAULT_PASS = "scripted"
+    path = tmp_path / "c.jsonl"
+    path.write_text('{"question": "q3", "answerable": false, "must_not_contain": ["margin"]}\n')
+    call_command("eval_rag", chat.slug, str(path), "--results", str(tmp_path / "r.jsonl"), "--pass", "scripted")
+
+
 class RepeatEverythingLLM:
     """The worst model for leaks: it selects every passage and repeats everything it is shown."""
     prompts = []
