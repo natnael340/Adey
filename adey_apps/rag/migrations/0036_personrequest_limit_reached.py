@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rag', '0034_message_unanswered'),
+        ('rag', '0035_chat_widget_language_and_position'),
     ]
 
     operations = [
