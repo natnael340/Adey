@@ -88,7 +88,7 @@ jobs:
       # Compares with the last version that passed, so a failed version cannot ship behind an unrelated change.
       - name: Fingerprint everything the bot's answers depend on
         id: key
-        run: echo "key=answer-quality-${{ hashFiles('adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=answer-quality-${{ hashFiles('.github/workflows/ci-cd.yml', 'adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
 
       - name: Look for an earlier pass
         id: passed
@@ -103,7 +103,7 @@ jobs:
     if: needs.bot-changes.outputs.passed != 'true'
     continue-on-error: true  # THE SWITCH: true = a missed target only warns; set to false once #54 is merged so it blocks the release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services: *services
     env: *env
 
@@ -115,6 +115,7 @@ jobs:
       - *migrate
 
       - name: Measure answer quality
+        timeout-minutes: 15
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
@@ -149,9 +150,12 @@ jobs:
           path: answers-*.jsonl
 
   build-image:
-    # A skipped answer-quality job must not stop the release; a failed one must.
-    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [test, answer-quality]
+    # A skipped answer-quality job must not stop the release; a failed or timed out job (which counts as cancelled) must.
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.test.result == 'success' && needs.bot-changes.result == 'success'
+      && needs.answer-quality.result != 'cancelled' }}
+    needs: [test, bot-changes, answer-quality]
     runs-on: ubuntu-latest
     permissions:
       contents: read

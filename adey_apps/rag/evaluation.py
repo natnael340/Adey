@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
 
+from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.serializers import EXTENSION_TYPES
@@ -42,6 +43,7 @@ class EvalCase:
     expected_sources: list[str] = field(default_factory=list)
     history: list[str] = field(default_factory=list)
     expected_route: str | None = None
+    handover_ok: bool = False  # handing the customer to a person is as good as refusing
 
 
 def load_cases(path: str) -> list[EvalCase]:
@@ -63,6 +65,10 @@ def create_eval_bot(bot: str, user) -> Chat:
     chat.status = Chat.StatusChoices.FINISHED
     chat.save()
     return chat
+
+
+def _declined(case: EvalCase, row: dict) -> bool:
+    return row["refused"] or (case.handover_ok and row["answer"].endswith((PERSON_AVAILABLE, PERSON_AWAY)))
 
 
 def _rate(num: int, den: int):
@@ -106,7 +112,7 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
     return {
         "pass": pass_name,
         "answered_rate": _rate(sum(not r["refused"] and "error" not in r for _, r in answerable), len(answerable)),
-        "refusal_rate": _rate(sum(r["refused"] for _, r in unanswerable), len(unanswerable)),
+        "refusal_rate": _rate(sum(_declined(c, r) for c, r in unanswerable), len(unanswerable)),
         "source_hit_rate": _rate(hits, len(with_sources)),
         "route_accuracy": _rate(sum(r["route"] == c.expected_route for c, r in routed), len(routed)),
         "errors": sum("error" in r for r in rows),

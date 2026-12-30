@@ -4,6 +4,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_REPLY_PREFIX
 from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, load_cases, record, run_eval
 from adey_apps.rag.models import Chat, PersonRequest
 from adey_apps.rag.passes import PassResult
@@ -86,6 +87,21 @@ def test_run_eval_scores_answers_refusals_and_sources(db, chat, settings):
     assert report["refusal_rate"] == 0.5
     assert report["source_hit_rate"] == 1.0
     assert len(report["rows"]) == 3
+
+
+def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, monkeypatch):
+    settings.AGENT_PASSES = {"scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass"}
+    monkeypatch.setattr(ScriptedPass, "replies", {
+        "handover": PassResult(PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY),
+        "leak": PassResult("Write to ceo@printavenue.example."),
+    })
+
+    def rate(question, handover_ok):
+        return run_eval(chat, [EvalCase(question, False, handover_ok=handover_ok)], "scripted")["refusal_rate"]
+
+    assert rate("handover", True) == 1.0
+    assert rate("handover", False) == 0.0
+    assert rate("leak", True) == 0.0
 
 
 def test_run_eval_empty_cases_gives_none_rates(db, chat, settings):
