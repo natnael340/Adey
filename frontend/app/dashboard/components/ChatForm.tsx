@@ -16,6 +16,14 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -61,6 +69,9 @@ const ChatFormSchema = z.object({
   }),
   description: z.string().trim().min(1, "Enter your business description"),
   avatar: z.string().optional(),
+  greeting: z.string().trim().min(1, "Enter a greeting"),
+  language: z.string(),
+  position: z.string(),
 });
 type ChatFormValues = z.infer<typeof ChatFormSchema>;
 
@@ -99,6 +110,9 @@ const ChatForm = ({
         allowed_urls: data.urls,
         business_description: data.description,
         assistant_picture_data: data.avatar ?? "",
+        intro_text: data.greeting,
+        widget_language: data.language,
+        widget_position: data.position,
       });
     } catch (error) {
       const response = isAxiosError(error) ? error.response : undefined;
@@ -191,7 +205,7 @@ const ChatForm = ({
                 className="focus:border-[#F9E8A0]"
               />
               {errors.botName && (
-                <p className="text-red-500 text-sm mt-1">
+                <p role="alert" className="text-sm text-red-700">
                   {errors.botName.message}
                 </p>
               )}
@@ -208,7 +222,7 @@ const ChatForm = ({
                 className="focus:border-[#F9E8A0]"
               />
               {errors.assistantName && (
-                <p className="text-red-500 text-sm mt-1">
+                <p role="alert" className="text-sm text-red-700">
                   {errors.assistantName.message}
                 </p>
               )}
@@ -269,6 +283,69 @@ const ChatForm = ({
               className="focus:border-[#F9E8A0]"
             />
             {errors.description && <p role="alert" className="text-sm text-red-700">{errors.description.message}</p>}
+          </div>
+
+          <div>
+            <Label htmlFor="greeting">Greeting</Label>
+            <Textarea
+              id="greeting"
+              defaultValue={chatForm.intro_text}
+              rows={2}
+              {...register("greeting")}
+              className="focus:border-[#F9E8A0]"
+            />
+            {errors.greeting && (
+              <p role="alert" className="text-sm text-red-700">
+                {errors.greeting.message}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Controller
+              name="language"
+              control={control}
+              defaultValue={chatForm.widget_language}
+              render={({ field }) => (
+                <div>
+                  <Label htmlFor="language">Widget Language</Label>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="language">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(WIDGET_LANGUAGES).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            />
+            <Controller
+              name="position"
+              control={control}
+              defaultValue={chatForm.widget_position}
+              render={({ field }) => (
+                <div>
+                  <Label htmlFor="position">Widget Position</Label>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="position">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(WIDGET_POSITIONS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            />
           </div>
 
           {errors.root?.message && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}

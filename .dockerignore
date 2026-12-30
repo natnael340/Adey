@@ -2,7 +2,6 @@ frontend/
 .git
 .general.log
 widget/
-chat_widget/
 devops/
 venv/
 media/

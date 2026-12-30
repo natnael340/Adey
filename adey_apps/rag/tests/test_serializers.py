@@ -21,6 +21,9 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "assistant_characters",
     "assistant_role",
     "allowed_urls",
+    "intro_text",
+    "widget_language",
+    "widget_position",
 ]
 
 RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type')
@@ -225,3 +228,12 @@ def test_inactive_document_tool_remains_available_and_attached(chat, resource_fa
     detail = ChatDetailSerializer(chat).data
     assert detail["tools"] == expected
     assert detail["resources"][0]["name"] == "FAQ"
+
+
+def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):
+    request = rf.get("/")
+    request.user = user
+    data = CHAT_DATA | {"widget_language": "xx", "widget_position": "middle", "intro_text": ""}
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert not serializer.is_valid()
+    assert set(serializer.errors) == {"widget_language", "widget_position", "intro_text"}

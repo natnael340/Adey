@@ -25,6 +25,12 @@ export type ToolType = {
   slug: string;
 };
 
+export type WidgetSettingsType = {
+  intro_text: string;
+  widget_language: string;
+  widget_position: string;
+};
+
 export type ChatDetailType = {
   identifier: string;
   name: string;
@@ -43,7 +49,7 @@ export type ChatDetailType = {
   tools: ToolType[] | [];
   available_tools: ToolType[];
   preference: ThemeType | null;
-};
+} & WidgetSettingsType;
 
 export type ChatFormType = {
   name: string;
@@ -54,7 +60,7 @@ export type ChatFormType = {
   business_name: string;
   business_description: string;
   allowed_urls: string[];
-};
+} & WidgetSettingsType;
 
 export type ResourceFormType = {
   name: string;

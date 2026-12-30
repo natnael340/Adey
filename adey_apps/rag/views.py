@@ -60,7 +60,7 @@ from adey_apps.rag.models import (
     PersonRequest,
 )
 from adey_apps.rag.tasks import get_rag_response
-from adey_apps.rag.utils import Url
+from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
@@ -223,13 +223,18 @@ class ChatBotApiView(RetrieveAPIView):
     lookup_field="identifier"
     lookup_url_kwarg="identifier"
 
-    def retrieve(self, request, *args, **kwargs):        
-        response =  super().retrieve(request, *args, **kwargs)
-        if response.status_code == status.HTTP_200_OK:
-            user_session_id = uuid4().hex
-            if not self.request.COOKIES.get("user_session_id", None):
-                response.set_cookie("user_session_id", user_session_id, max_age=604800)
-            
+    def retrieve(self, request, *args, **kwargs):
+        chat = self.get_object()
+        query_id = visitor_session_id(request.query_params, {})
+        cookie_id = request.COOKIES.get("user_session_id")
+        session_id = query_id or cookie_id or uuid4().hex
+        context = self.get_serializer_context() | {"session_id": session_id}
+        response = Response(self.get_serializer(chat, context=context).data)
+        # The cookie is shared across assistants. Only expose widget-owned ids.
+        if query_id or not cookie_id:
+            response.data["session_id"] = session_id
+        if not cookie_id:
+            response.set_cookie("user_session_id", session_id, max_age=604800)
         return response
 
 
