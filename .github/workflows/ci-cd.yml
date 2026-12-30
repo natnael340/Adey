@@ -37,7 +37,6 @@ jobs:
       DEFAULT_FILE_STORAGE: django.core.files.storage.InMemoryStorage
       STATICFILES_STORAGE: django.core.files.storage.InMemoryStorage
       OPENAI_API_KEY: sk-ci-dummy
-      STRIPE_SECRET_TEST_KEY: ci
       AWS_ACCESS_KEY_ID: ci
       AWS_SECRET_ACCESS_KEY: ci
       AWS_STORAGE_BUCKET_NAME: ci

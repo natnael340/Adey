@@ -1,6 +1,6 @@
 import factory
 import factory.fuzzy as random_argument
-from adey_apps.rag.models import Chat, Message, AssistantCharacter, Resource
+from adey_apps.rag.models import Chat, AssistantCharacter, Resource
 
 
 class AssistantCharacterFactory(factory.django.DjangoModelFactory):

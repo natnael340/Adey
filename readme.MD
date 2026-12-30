@@ -42,6 +42,16 @@ docker compose -f docker-compose.dev.yml up
 
 For production, use `docker-compose.prod.yml` instead.
 
+## 💬 How a message becomes an answer
+
+1. The widget (`widget/src/api.ts`) loads its settings and history from `GET /api/v1/rag/chat_bot/<id>/`, then opens the websocket `/rag/<id>/messages/`.
+2. `ChatConsumer` (`adey_apps/rag/consumers.py`) checks the website and session, and receives the message.
+3. `receive_question` (`limits.py`) saves it, shows it in the owner's inbox, and decides if the assistant may answer (monthly limit, human takeover).
+4. `answer` (`passes.py`) loads recent history and runs `RouterPass` (`router.py`).
+5. The router picks documents (`rag_pass.py`), skills (`tool_pass.py`), small talk (`conversation_pass.py`) or a person (`person_request.py`).
+6. The consumer saves the reply and sends it back, through `delivery.py` when the message has a client ID. Widgets before 1.1.0 send none.
+7. After a takeover the owner replies from Messages: `HumanHandOffViewSet` (`views.py`) posts through `handoff.py` to the same websocket.
+
 ## 🚢 Deployment
 
 Every push to `main` runs the CI tests, builds an image (`ghcr.io/natnael340/adey:<commit-sha>`) and deploys it to EC2 with a blue/green switch (`devops/scripts/deploy.sh`):

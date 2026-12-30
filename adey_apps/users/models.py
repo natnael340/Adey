@@ -1,11 +1,9 @@
-from typing import Iterable, Optional
+from typing import Optional
 from uuid import uuid4
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
 from django.db import models
-from django.utils.encoding import force_str
 
 from adey_apps.adey_commons.models import BaseModel
 

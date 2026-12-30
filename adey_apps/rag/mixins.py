@@ -3,7 +3,6 @@ from django.shortcuts import get_object_or_404
 from rest_framework.viewsets import GenericViewSet
 from rest_framework.request import Request
 from adey_apps.rag.models import Chat
-from django.http import Http404
 
 
 class ChatMixin:

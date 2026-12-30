@@ -1,7 +1,7 @@
 from django.urls import path
 
 from rest_framework import routers
-from rest_framework_simplejwt.views import TokenRefreshView, TokenObtainPairView
+from rest_framework_simplejwt.views import TokenRefreshView
 from adey_apps.users.views import ( 
     AdTokenObtainPairView,
     SignUpView, 

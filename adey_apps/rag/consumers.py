@@ -8,7 +8,6 @@ from channels.consumer import SyncConsumer
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer, JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
-from django.conf import settings
 from django.utils.timezone import now
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -34,11 +33,6 @@ SNAPSHOT_SIZE = 100
 SEEN_INTERVAL = 60
 
 
-CONVERSATION_STAGE =  {
-    "LIST": 1,
-    "MESSAGE": 2,
-}
-
 def storable_text(value):
     return isinstance(value, str) and not re.search(r"[\x00\ud800-\udfff]", value)
 
@@ -53,7 +47,6 @@ class ChatConsumer(JsonWebsocketConsumer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.room_name = None
         self.group = None
 
     def connect(self):
@@ -80,21 +73,14 @@ class ChatConsumer(JsonWebsocketConsumer):
             async_to_sync(channel_call)("group_add", self.group, self.channel_name)
             initial_message_exists = Message.objects.filter(chat=chat, session_id=self.session_id).exists()
 
-            if not initial_message_exists and self.session_id:
-                self.accept()
+            self.accept()
+            if not initial_message_exists:
                 save_message(self.chat, self.session_id, chat.intro_text, MessageTypeChoices.AI)
                 
                 self.send_json({
                     "message_type": MessageTypeChoices.AI,
                     "message": chat.intro_text,
                 })
-            elif not self.session_id:
-                raise DenyConnection("Session ID not set")
-            else:
-                self.session_id = self.session_id
-                
-                
-                self.accept()        
         except Chat.DoesNotExist:
             raise DenyConnection("Chat with this identifier does not exist.")
     

@@ -5,20 +5,8 @@ from django.conf import settings
 from django.utils.text import Truncator
 
 from adey_apps.rag.constants import PERSON_ALERT_REASON
-from adey_apps.rag.models import Chat, Message, MessageTypeChoices, PersonRequest
-from adey_apps.rag.passes import answer
-from adey_apps.rag.serializers import MessageSerializer
+from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest
 from adey_apps.users.utils import send_person_email
-
-@shared_task(bind=True)
-def get_rag_response(self, chat_id, user_session_id, query) -> str:
-    chat = Chat.objects.get(identifier=chat_id)
-    response = answer(chat, user_session_id, query).answer
-    message = Message.objects.filter(chat=chat, session_id=user_session_id).last()
-    message.response = response
-    message.save()
-    
-    return MessageSerializer(instance=message).data
 
 
 @shared_task(autoretry_for=(Exception,), retry_backoff=True, max_retries=5)
