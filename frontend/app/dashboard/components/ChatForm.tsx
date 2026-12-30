@@ -76,12 +76,15 @@ const ChatForm = ({
     control,
     setValue,
     setError,
+    clearErrors,
     trigger,
     formState: { errors, isValid, isSubmitting },
   } = useForm<z.input<typeof ChatFormSchema>, unknown, ChatFormValues>({
     resolver: zodResolver(ChatFormSchema),
     mode: "onChange",
   });
+
+  const urlError = errors.urls?.message ?? errors.root?.urls?.message;
 
   const onSubmit = async (data: ChatFormValues) => {
     try {
@@ -100,7 +103,7 @@ const ChatForm = ({
     } catch (error) {
       const response = isAxiosError(error) ? error.response : undefined;
       if (response?.data?.allowed_urls) {
-        setError("urls", {
+        setError("root.urls", {
           message: "Check each website address, including https:// and the domain.",
         });
         return;
@@ -119,6 +122,7 @@ const ChatForm = ({
     <DialogContent
       className="max-w-xl max-h-[90vh] p-0 overflow-y-auto"
       onOpenAutoFocus={() => {
+        clearErrors("root");
         if (edit) void trigger();
       }}
     >
@@ -138,6 +142,9 @@ const ChatForm = ({
         </DialogHeader>
         <form
           onSubmit={handleSubmit(onSubmit)}
+          onChange={() => {
+            if (errors.root) clearErrors("root");
+          }}
           className="p-6 space-y-5 bg-white"
         >
           <div className="flex items-center space-x-4">
@@ -249,7 +256,7 @@ const ChatForm = ({
               {...register("urls")}
               className="focus:border-[#F9E8A0]"
             />
-            {errors.urls && <p role="alert" className="text-sm text-red-700">{errors.urls.message}</p>}
+            {urlError && <p role="alert" className="text-sm text-red-700">{urlError}</p>}
           </div>
 
           <div>
@@ -264,14 +271,14 @@ const ChatForm = ({
             {errors.description && <p role="alert" className="text-sm text-red-700">{errors.description.message}</p>}
           </div>
 
-          {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
+          {errors.root?.message && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
           <DialogFooter className="flex justify-end space-x-3">
             <Button type="button" variant="secondary" onClick={toggleFormOpen}>
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={!isValid || isSubmitting}
+              disabled={(!isValid && !errors.root) || isSubmitting}
               className="bg-[#F9E8A0] hover:bg-[#FEF8D6] text-black disabled:opacity-50"
             >
               {edit ? "Update" : "Create"} Bot

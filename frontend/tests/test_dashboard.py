@@ -3,7 +3,20 @@
 import sys
 from fnmatch import fnmatchcase
 
-from pw import WEB, api_get, api_login, expect, login, proof, run
+from pw import API, WEB, api_get, api_login, expect, login, proof, run
+
+
+def retry_failed_save(page, button, endpoint, method):
+    url = f"{API}/api/v1/rag/chat/{endpoint}"
+    page.route(url, lambda route: route.abort("connectionfailed"), times=1)
+    button.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("alert")).to_contain_text("Check your connection")
+    expect(button).to_be_enabled()
+    with page.expect_response(lambda r: r.url == url and r.request.method == method) as saved:
+        button.click()
+    assert saved.value.ok
+    expect(dialog).to_be_hidden()
 
 
 def test_new_account(page, out):
@@ -24,10 +37,7 @@ def test_new_account(page, out):
     page.get_by_role("button", name="Toggle Sidebar").click()
     page.get_by_role("link", name="Bots", exact=True).click()
     expect(page.get_by_text("No bots yet")).to_be_visible()
-
-
-def test_install(page, out):
-    page.get_by_role("link", name="Bots", exact=True).click()
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.wait_for_load_state("networkidle")
     page.get_by_role("button", name="Create Bot").first.click()
     dialog = page.get_by_role("dialog")
@@ -40,7 +50,14 @@ def test_install(page, out):
     expect(submit).to_be_disabled()
     dialog.locator("#description").fill("Sells coffee.")
     expect(submit).to_be_enabled()
-    dialog.get_by_role("button", name="Cancel").click()
+    retry_failed_save(page, submit, "", "POST")
+    page.reload()
+    expect(page.get_by_text("Test assistant", exact=True)).to_be_visible()
+
+
+def test_install(page, out):
+    page.get_by_role("link", name="Bots", exact=True).click()
+    dialog = page.get_by_role("dialog")
     page.get_by_text("Selam", exact=True).first.click()
     expect(page.get_by_role("button", name="Edit Bot")).to_be_visible(timeout=30000)
     detail = page.url
@@ -66,12 +83,11 @@ def test_install(page, out):
     update = page.get_by_role("button", name="Update Bot")
     expect(update).to_be_disabled()
     page.locator("#urls").fill("https://example.com")
-    update.click()
-    expect(page.get_by_role("dialog")).to_be_hidden()
+    slug = detail.rsplit("/", 1)[-1]
+    retry_failed_save(page, update, f"{slug}/", "PATCH")
     page.reload()
     expect(site).to_be_visible()
     expect(page.get_by_text("https://example.com/*", exact=True)).to_be_visible()
-    slug = detail.rsplit("/", 1)[-1]
     saved = api_get(f"rag/chats/{slug}/", api_login())["allowed_urls"]
     assert "https://example.com/" in saved
     for path in ("/about/", "/?utm_source=x"):
