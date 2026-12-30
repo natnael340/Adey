@@ -1,5 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    return [
+      {
+        source: "/dashboard/bots/:slug/widget",
+        destination: "/dashboard/bots/:slug",
+        permanent: false,
+      },
+    ];
+  },
   images: {
     remotePatterns: [
       // production

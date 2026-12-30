@@ -12,7 +12,7 @@ import { Bot } from "lucide-react";
 function Form() {
   let { setBotAdded, api, formOpen, toggleFormOpen } = useContext(Context);
 
-  const [chatForm, setChatForm] = useState<ChatFormType>({
+  const [chatForm] = useState<ChatFormType>({
     name: "",
     assistant_picture_data: null,
     assistant_characters: [],
@@ -25,14 +25,9 @@ function Form() {
   });
   const CreateChatBot = async (data: ChatFormType) => {
     if (api) {
-      try {
-        await api.create_chatbot(data);
-
-        setBotAdded(true);
-        toggleFormOpen();
-      } catch (error) {
-        console.error(error);
-      }
+      await api.create_chatbot(data);
+      setBotAdded(true);
+      toggleFormOpen();
     }
   };
   return (

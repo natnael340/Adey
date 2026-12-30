@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from django.conf import settings
@@ -9,10 +9,12 @@ from typesafe_sdk import Choice, RetryPolicy, TypeSafeClient
 from adey_apps.rag.constants import (
     ANGRY_CRITERIA,
     CONTACT_DETAILS_CRITERIA,
+    CONVERSATION_ROUTE_CRITERIA,
     HUMAN_REQUEST_CRITERIA,
     KNOWLEDGE_ROUTE_CRITERIA,
     ROUTER_INSTRUCTIONS,
 )
+from adey_apps.rag.conversation_pass import ConversationPass
 from adey_apps.rag.models import Chat, PersonRequest
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import open_request, recently_alerted, request_person, save_contact
@@ -23,6 +25,7 @@ from adey_apps.rag.tool_pass import ToolPass
 logger = logging.getLogger(__name__)
 
 KNOWLEDGE = "knowledge"
+CONVERSATION = "conversation"
 HUMAN_REQUEST = "human_request"
 ANGRY = "angry"
 CONTACT_DETAILS = "contact_details"
@@ -31,7 +34,7 @@ JEV_TIMEOUT_SECONDS = 2.0
 
 @dataclass(frozen=True)
 class Route:
-    name: Literal["knowledge", "tools", "human_request", "angry", "contact_details"]
+    name: Literal["knowledge", "tools", "conversation", "human_request", "angry", "contact_details"]
     reason: str
 
 
@@ -46,6 +49,7 @@ def route(
         KNOWLEDGE: KNOWLEDGE_ROUTE_CRITERIA.format(
             company_name=chat.business_name, business_description=chat.business_description
         ),
+        CONVERSATION: CONVERSATION_ROUTE_CRITERIA.format(company_name=chat.business_name),
         HUMAN_REQUEST: HUMAN_REQUEST_CRITERIA,
         **{s.key: s.description for s in skills},
     }
@@ -71,8 +75,8 @@ def route(
         return Route(answer.choice, f"chosen:{answer.choice}")
     if answer.confidence < settings.ROUTER_MIN_CONFIDENCE:
         return Route(KNOWLEDGE, f"low_confidence:{answer.choice}:{answer.confidence:.2f}")
-    if answer.choice == ANGRY:
-        return Route(ANGRY, f"chosen:{ANGRY}")
+    if answer.choice in (ANGRY, CONVERSATION):
+        return Route(answer.choice, f"chosen:{answer.choice}")
     return Route("tools", f"chosen:{answer.choice}")
 
 
@@ -85,9 +89,15 @@ class RouterPass:
         decision = route(self.chat, question, history, skills, open_request(self.chat, session_id))
         logger.info("router chat=%s route=%s reason=%s", self.chat.pk, decision.name, decision.reason)
         if decision.name in (HUMAN_REQUEST, ANGRY):
-            return PassResult(request_person(self.chat, session_id, decision.name))
-        if decision.name == CONTACT_DETAILS:
-            return PassResult(save_contact(self.chat, session_id, question))
-        if decision.name == "tools":
-            return ToolPass(self.chat, skills).run(question, session_id, history)
-        return RagPass(self.chat).run(question, session_id, history)
+            result = PassResult(request_person(self.chat, session_id, decision.name))
+        elif decision.name == CONTACT_DETAILS:
+            result = PassResult(save_contact(self.chat, session_id, question))
+        elif decision.name == "tools":
+            result = ToolPass(self.chat, skills).run(question, session_id, history)
+        elif decision.name == CONVERSATION:
+            result = ConversationPass(self.chat).run(question, session_id, history)
+        else:
+            result = RagPass(self.chat).run(question, session_id, history)
+            if result.refused:
+                result = ConversationPass(self.chat, unanswered=True).run(question, session_id, history)
+        return replace(result, route=decision.name)

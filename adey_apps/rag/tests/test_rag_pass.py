@@ -17,6 +17,7 @@ def test_run_answers_with_cited_sources(db, chat, mocker):
                       GroundedAnswer(answerable=True, answer="It takes 3 days.", citations=["P1"]))
     result = RagPass(chat, llm=llm).run("how long is shipping?", "s", [])
     assert result == PassResult("It takes 3 days.", [{"title": "FAQ", "page": None}])
+    assert result.refused is False
 
 
 def test_run_refuses_when_nothing_retrieved(db, chat, mocker):

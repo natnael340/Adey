@@ -4,8 +4,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 import pytest
 from rest_framework.exceptions import ValidationError
-from adey_apps.rag.models import Resource
-from adey_apps.rag.serializers import ChatCreateSerializer, ResourceSerializer
+from adey_apps.rag.models import AgentTool, Resource
+from adey_apps.rag.serializers import ChatCreateSerializer, ChatDetailSerializer, ResourceSerializer
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
 pytestmark = pytest.mark.django_db
@@ -206,6 +206,28 @@ def test_resource_serializer_rejects_invalid_json(setup_resource_serializer_data
 
     assert not serializer.is_valid()
     assert "Invalid JSON file." in str(serializer.errors["document"])
+
+
+def test_available_tools_only_includes_configured_document_tools(chat):
+    assert ChatDetailSerializer(chat).data["available_tools"] == []
+    AgentTool.objects.create(name="Scheduler", tool_type="aps", is_active=True)
+    AgentTool.objects.create(name="API", tool_type="api")
+    AgentTool.objects.create(name="Documents", tool_type="rag", is_active=True)
+    assert ChatDetailSerializer(chat).data["available_tools"] == [
+        {"name": "Documents", "slug": "documents"}
+    ]
+
+
+def test_inactive_document_tool_remains_available_and_attached(chat, resource_factory):
+    tool = AgentTool.objects.create(name="Documents", tool_type="rag", is_active=False)
+    expected = [{"name": "Documents", "slug": "documents"}]
+    assert ChatDetailSerializer(chat).data["available_tools"] == expected
+
+    chat.tools.add(tool)
+    resource_factory(chat=chat, name="FAQ")
+    detail = ChatDetailSerializer(chat).data
+    assert detail["tools"] == expected
+    assert detail["resources"][0]["name"] == "FAQ"
 
 
 def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):

@@ -2,12 +2,9 @@
 
 import { useContext, useEffect, useRef, useState } from "react";
 import {
-  Mic,
   MessageSquare,
   X,
-  SendHorizonal,
   TriangleAlert,
-  PhoneCall,
   SendHorizontal,
 } from "lucide-react";
 import Message from "./ChatMessage";
@@ -160,7 +157,7 @@ const ChatBox = ({ chat_id: CHAT_ID }: PropType) => {
         setUnseenCount(data.unread_messages_count);
         setMessages(msgs);
       } catch (err) {
-        console.error(err);
+        setError("Could not load the chat preview. Refresh to try again.");
       } finally {
         setLoading(false);
       }
