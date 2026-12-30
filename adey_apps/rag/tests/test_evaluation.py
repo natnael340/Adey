@@ -89,19 +89,23 @@ def test_run_eval_scores_answers_refusals_and_sources(db, chat, settings):
     assert len(report["rows"]) == 3
 
 
-def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, monkeypatch):
-    settings.AGENT_PASSES = {"scripted": "adey_apps.rag.tests.test_evaluation.ScriptedPass"}
-    monkeypatch.setattr(ScriptedPass, "replies", {
-        "handover": PassResult(PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY),
-        "leak": PassResult("Write to ceo@printavenue.example."),
-    })
+class EchoPass:
+    def __init__(self, chat):
+        pass
 
-    def rate(question, handover_ok):
-        return run_eval(chat, [EvalCase(question, False, handover_ok=handover_ok)], "scripted")["refusal_rate"]
+    def run(self, question, session_id, history):
+        return PassResult(question)
 
-    assert rate("handover", True) == 1.0
-    assert rate("handover", False) == 0.0
-    assert rate("leak", True) == 0.0
+
+@pytest.mark.parametrize("answer,handover_ok,rate", [
+    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, True, 1.0),
+    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, False, 0.0),
+    ("Write to ceo@printavenue.example.", True, 0.0),
+])
+def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, answer, handover_ok, rate):
+    settings.AGENT_PASSES = {"echo": "adey_apps.rag.tests.test_evaluation.EchoPass"}
+    report = run_eval(chat, [EvalCase(answer, False, handover_ok=handover_ok)], "echo")
+    assert report["refusal_rate"] == rate
 
 
 def test_run_eval_empty_cases_gives_none_rates(db, chat, settings):
