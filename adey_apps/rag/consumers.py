@@ -16,7 +16,7 @@ from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
 from adey_apps.rag.person_request import note_failure, owner_group
 from adey_apps.rag.serializers import SessionMessageSerializer
-from adey_apps.adey_commons.permissions import has_chat_request_permission, origin_allowed
+from adey_apps.adey_commons.permissions import origin_allowed
 from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import key_value_to_dict, visitor_session_id
 from adey_apps.users.models import User
