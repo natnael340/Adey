@@ -21,7 +21,7 @@ def test_existing_passages_stay_searchable_and_can_then_be_hidden(
         ids=[r.slug for r in resources],
     )
 
-    import_module("adey_apps.rag.migrations.0035_resource_internal").link_chunks_to_versions(apps, None)
+    import_module("adey_apps.rag.migrations.0036_resource_internal").link_chunks_to_versions(apps, None)
 
     assert {c.id for c in hybrid_search(chat_id, "passage")} == {r.slug for r in resources}
     Resource.objects.filter(pk=resources[0].pk).update(is_internal=True)

@@ -93,6 +93,9 @@ class ChatCreateSerializer(serializers.ModelSerializer):
             'business_name', 
             'assistant_characters',
             "allowed_urls",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
 
     def get_assistant_picture_url(self, instance):
@@ -385,6 +388,9 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "status",
             "tools",
             "preference",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
         read_only_fields = (
             'identifier', 
@@ -401,6 +407,9 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "status",
             "tools",
             "preference",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
 
     def get_assistant_picture_url(self, instance):
@@ -424,21 +433,18 @@ class ChatBotSerializer(serializers.Serializer):
     allowed_urls = serializers.ListField(read_only=True)
     unread_messages_count = serializers.SerializerMethodField(read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+    intro_text = serializers.CharField(read_only=True)
+    language = serializers.CharField(source="widget_language", read_only=True)
+    position = serializers.CharField(source="widget_position", read_only=True)
 
     class Meta:
         model = Chat
-        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference")
-        read_only_fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference")
+        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position")
+        read_only_fields = fields
 
     def get_messages(self, obj):
-        request = self.context.get('request')
-
-        if request:
-            user_session_id = request.COOKIES.get("user_session_id", "")
-
-            messages = obj.message_set.all().filter(session_id=user_session_id).order_by("created")
-            return MessageSerializer(instance=messages, many=True).data
-        return []
+        messages = obj.message_set.filter(session_id=self.context["session_id"]).order_by("created")
+        return MessageSerializer(instance=messages, many=True).data
 
     def get_unread_messages_count(self, obj):
         return len(list(filter(lambda message: not message["seen"], self.get_messages(obj))))

@@ -80,6 +80,17 @@ class Chat(BaseModel):
         READY = "ready", "READY"
         FINISHED = "finished", "FINISHED"
         FAILED = "failed", "FAILED"
+
+    class WidgetLanguageChoices(models.TextChoices):
+        ENGLISH = "en", "English"
+        AMHARIC = "am", "አማርኛ"
+        ARABIC = "ar", "العربية"
+        SPANISH = "es", "Español"
+        FRENCH = "fr", "Français"
+
+    class WidgetPositionChoices(models.TextChoices):
+        RIGHT = "right", "Bottom right"
+        LEFT = "left", "Bottom left"
     
     identifier = models.UUIDField(
         "Identifier", unique=True, db_index=True, editable=False, default=uuid4
@@ -99,6 +110,8 @@ class Chat(BaseModel):
     widget_preference = models.ForeignKey(
         to="rag.WidgetPreference", on_delete=models.SET_NULL, blank=True, null=True
     )
+    widget_language = models.CharField(max_length=5, choices=WidgetLanguageChoices.choices, default=WidgetLanguageChoices.ENGLISH)
+    widget_position = models.CharField(max_length=5, choices=WidgetPositionChoices.choices, default=WidgetPositionChoices.RIGHT)
     tools = models.ManyToManyField("rag.AgentTool", blank=True)
 
     class Meta:

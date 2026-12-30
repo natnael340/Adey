@@ -75,6 +75,35 @@ jobs:
       - name: Run tests
         run: python -m pytest
 
+  widget:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: widget
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: widget/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Check it stays small
+        run: test "$(gzip -c dist/index.js | wc -c)" -lt 20000
+
   bot-changes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -88,7 +117,7 @@ jobs:
       # Compares with the last version that passed, so a failed version cannot ship behind an unrelated change.
       - name: Fingerprint everything the bot's answers depend on
         id: key
-        run: echo "key=answer-quality-${{ hashFiles('adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=answer-quality-${{ hashFiles('.github/workflows/ci-cd.yml', 'adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
 
       - name: Look for an earlier pass
         id: passed
@@ -103,7 +132,7 @@ jobs:
     if: needs.bot-changes.outputs.passed != 'true'
     continue-on-error: true  # THE SWITCH: true = a missed target only warns; set to false once #54 is merged so it blocks the release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services: *services
     env: *env
 
@@ -115,6 +144,7 @@ jobs:
       - *migrate
 
       - name: Measure answer quality
+        timeout-minutes: 15
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
@@ -152,9 +182,12 @@ jobs:
           path: answers-*.jsonl
 
   build-image:
-    # A skipped answer-quality job must not stop the release; a failed one must.
-    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [test, answer-quality]
+    # A skipped answer-quality job must not stop the release; a failed or timed out job (which counts as cancelled) must.
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.test.result == 'success' && needs.bot-changes.result == 'success'
+      && needs.answer-quality.result != 'cancelled' }}
+    needs: [test, bot-changes, answer-quality]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -218,3 +251,33 @@ jobs:
             git checkout --detach "$IMAGE_TAG"
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             ./devops/scripts/deploy.sh "$IMAGE_TAG"
+
+  # After the backend, so a new widget never meets an old API.
+  release-widget:
+    if: ${{ !cancelled() && needs.widget.result == 'success' && needs.deploy.result == 'success' }}
+    needs: [widget, deploy]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: widget-release
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build
+        working-directory: widget
+        run: npm ci && npm run build
+
+      - name: Publish to S3 if the version is new
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.WIDGET_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.WIDGET_AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-2
+        run: ./widget/release.sh

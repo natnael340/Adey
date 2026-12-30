@@ -21,6 +21,9 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "assistant_characters",
     "assistant_role",
     "allowed_urls",
+    "intro_text",
+    "widget_language",
+    "widget_position",
 ]
 
 RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint')
@@ -203,3 +206,12 @@ def test_resource_serializer_rejects_invalid_json(setup_resource_serializer_data
 
     assert not serializer.is_valid()
     assert "Invalid JSON file." in str(serializer.errors["document"])
+
+
+def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):
+    request = rf.get("/")
+    request.user = user
+    data = CHAT_DATA | {"widget_language": "xx", "widget_position": "middle", "intro_text": ""}
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert not serializer.is_valid()
+    assert set(serializer.errors) == {"widget_language", "widget_position", "intro_text"}

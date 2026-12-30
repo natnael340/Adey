@@ -17,7 +17,8 @@ x-backend: &backend
   expose:
     - 8000
   stop_grace_period: 5m
-  command: daphne -b 0.0.0.0 -p 8000 adey.asgi:application
+  # nginx keeps the access log, with visitor session ids removed
+  command: daphne --access-log /dev/null -b 0.0.0.0 -p 8000 adey.asgi:application
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
     interval: 5s

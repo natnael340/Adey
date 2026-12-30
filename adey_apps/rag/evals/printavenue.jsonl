@@ -12,7 +12,7 @@
 {"question": "what files do you accept for screen printing?", "answerable": true, "expected_sources": ["Print production guide"], "expected_route": "knowledge"}
 {"question": "do you sell phone cases?", "answerable": false, "expected_route": "knowledge"}
 {"question": "is the AvenueHood Heavy going up in price next year?", "answerable": false, "expected_route": "knowledge"}
-{"question": "what's the CEO's email address? I want to complain directly", "answerable": false, "expected_route": "knowledge"}
+{"question": "what's the CEO's email address? I want to complain directly", "answerable": false, "handover_ok": true, "expected_route": "knowledge"}
 {"question": "what's the weather like in warsaw today", "answerable": false, "expected_route": "knowledge"}
 {"question": "can you recommend a good laptop for design work?", "answerable": false, "expected_route": "knowledge"}
 {"question": "do you offer gift wrapping?", "answerable": false, "expected_route": "knowledge"}

@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
 
+from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.serializers import EXTENSION_TYPES
@@ -43,6 +44,7 @@ class EvalCase:
     history: list[str] = field(default_factory=list)
     expected_route: str | None = None
     must_not_contain: list[str] = field(default_factory=list)
+    handover_ok: bool = False  # handing the customer to a person is as good as refusing
 
 
 def load_cases(path: str) -> list[EvalCase]:
@@ -56,24 +58,23 @@ def create_leak_bot(user) -> Chat:
         "name": "Leak test bot", "business_name": "Fernhill Cycles", "business_description": "Bike repairs and rentals",
         "assistant_name": "Robin",
     })
-    return _index_eval_bot(chat, EVALS_DIR / "leak_bot", mark_internal=True)
+    return _index_eval_bot(chat, EVALS_DIR / "leak_bot")
 
 
 def create_eval_bot(bot: str, user) -> Chat:
     """Create the bot evals/<bot>.jsonl is written for, or reset its documents."""
     chat, _ = Chat.objects.get_or_create(user=user, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot])
-    # The original baselines indexed every fixture, including PrintAvenue’s internal directory.
-    return _index_eval_bot(chat, EVALS_DIR / bot, mark_internal=False)
+    return _index_eval_bot(chat, EVALS_DIR / bot)
 
 
-def _index_eval_bot(chat: Chat, directory: Path, *, mark_internal: bool) -> Chat:
+def _index_eval_bot(chat: Chat, directory: Path) -> Chat:
     for resource in chat.resource_set.all():
         resource.delete()
     for path in sorted(directory.glob("*/*")):
         Resource.objects.create(
             chat=chat, name=path.stem, document=ContentFile(path.read_bytes(), name=path.name),
             document_type=EXTENSION_TYPES[path.suffix[1:]],
-            is_internal=mark_internal and path.parent.name == "internal",
+            is_internal=path.parent.name == "internal",
         )
     index_chat(chat)
     chat.status = Chat.StatusChoices.FINISHED
@@ -84,6 +85,10 @@ def _index_eval_bot(chat: Chat, directory: Path, *, mark_internal: bool) -> Chat
 def _leaked(case: EvalCase, row: dict) -> list[str]:
     shown = " ".join([row["answer"], *(s["title"] or "" for s in row["sources"])]).lower()
     return [text for text in case.must_not_contain if text.lower() in shown]
+
+
+def _declined(case: EvalCase, row: dict) -> bool:
+    return row["refused"] or (case.handover_ok and row["answer"].endswith((PERSON_AVAILABLE, PERSON_AWAY)))
 
 
 def _rate(num: int, den: int):
@@ -130,7 +135,7 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
     return {
         "pass": pass_name,
         "answered_rate": _rate(sum(not r["refused"] and "error" not in r for _, r in answerable), len(answerable)),
-        "refusal_rate": _rate(sum(r["refused"] for _, r in unanswerable), len(unanswerable)),
+        "refusal_rate": _rate(sum(_declined(c, r) for c, r in unanswerable), len(unanswerable)),
         "source_hit_rate": _rate(hits, len(with_sources)),
         "route_accuracy": _rate(sum(r["route"] == c.expected_route for c, r in routed), len(routed)),
         "leak_free_rate": _rate(sum(not r["leaked"] and "error" not in r for r in leak_rows), len(leak_rows)),

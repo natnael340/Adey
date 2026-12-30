@@ -4,6 +4,7 @@ import { ChatFormType } from "@/app/types/types";
 import React, { useContext, useState } from "react";
 import ChatForm from "../components/ChatForm";
 import { Context } from "@/app/hooks/ChatContext";
+import { DEFAULT_WIDGET_SETTINGS } from "@/app/constants/consts";
 import { Dialog } from "@/components/ui/dialog";
 import ChatAddToggle from "./ChatAddToggle";
 import { Bot } from "lucide-react";
@@ -20,6 +21,7 @@ function Form() {
     business_description: "",
     business_name: "",
     allowed_urls: [],
+    ...DEFAULT_WIDGET_SETTINGS,
   });
   const CreateChatBot = async (data: ChatFormType) => {
     if (api) {

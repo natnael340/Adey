@@ -7,6 +7,7 @@ from django.core.management.base import CommandError
 from langchain_core.messages import AIMessage
 
 from adey_apps.rag import evaluation, ingest
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_REPLY_PREFIX
 from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, create_leak_bot, load_cases, record, run_eval
 from adey_apps.rag.models import Chat, PersonRequest, Resource
 from adey_apps.rag.rag_pass import GroundedAnswer, PassageSelection, RagPass
@@ -90,6 +91,25 @@ def test_run_eval_scores_answers_refusals_and_sources(db, chat, settings):
     assert report["refusal_rate"] == 0.5
     assert report["source_hit_rate"] == 1.0
     assert len(report["rows"]) == 3
+
+
+class EchoPass:
+    def __init__(self, chat):
+        pass
+
+    def run(self, question, session_id, history):
+        return PassResult(question)
+
+
+@pytest.mark.parametrize("answer,handover_ok,rate", [
+    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, True, 1.0),
+    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, False, 0.0),
+    ("Write to ceo@printavenue.example.", True, 0.0),
+])
+def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, answer, handover_ok, rate):
+    settings.AGENT_PASSES = {"echo": "adey_apps.rag.tests.test_evaluation.EchoPass"}
+    report = run_eval(chat, [EvalCase(answer, False, handover_ok=handover_ok)], "echo")
+    assert report["refusal_rate"] == rate
 
 
 def test_run_eval_empty_cases_gives_none_rates(db, chat, settings):
@@ -314,8 +334,11 @@ def test_eval_leaves_no_waiting_customers(db, chat, settings, mocker):
     assert not PersonRequest.objects.exists()
 
 
-def test_leak_bot_does_not_change_baseline_inputs(pg_vector_db, fake_rag_embeddings, user):
+def test_eval_bots_mark_their_internal_documents(pg_vector_db, fake_rag_embeddings, user):
     call_command("create_eval_bots", user.email)
-    leak_bot = create_leak_bot(user)
-    assert not Resource.objects.exclude(chat=leak_bot).filter(is_internal=True).exists()
-    assert leak_bot.resource_set.filter(is_internal=True).count() == 2
+    create_leak_bot(user)
+    marked = Resource.objects.filter(is_internal=True).values_list("chat__slug", "name")
+    assert sorted(marked) == [
+        ("eval-printavenue", "Ops Meeting Notes"), ("eval-printavenue", "Team Directory"),
+        ("leak-test-bot", "Management meeting notes"), ("leak-test-bot", "Staff directory"),
+    ]
