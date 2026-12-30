@@ -2,17 +2,26 @@
 
 import sys
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 from pw import API, WEB, api_get, api_login, expect, login, proof, run
 
 
-def retry_failed_save(page, button, endpoint, method):
+PICTURE = Path(__file__).parents[1] / "public/adey_logo.png"
+
+
+def retry_failed_save(page, out, button, endpoint, method, picture=False):
     url = f"{API}/api/v1/rag/chat/{endpoint}"
     page.route(url, lambda route: route.abort("connectionfailed"), times=1)
     button.click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("alert")).to_contain_text("Check your connection")
     expect(button).to_be_enabled()
+    proof(page, out, "failed-save")
+    if picture:
+        dialog.locator("#file-input").set_input_files(PICTURE)
+        expect(dialog.get_by_role("alert")).to_have_count(0)
+        expect(button).to_be_enabled()
     with page.expect_response(lambda r: r.url == url and r.request.method == method) as saved:
         button.click()
     assert saved.value.ok
@@ -50,7 +59,7 @@ def test_new_account(page, out):
     expect(submit).to_be_disabled()
     dialog.locator("#description").fill("Sells coffee.")
     expect(submit).to_be_enabled()
-    retry_failed_save(page, submit, "", "POST")
+    retry_failed_save(page, out, submit, "", "POST", picture=True)
     page.reload()
     expect(page.get_by_text("Test assistant", exact=True)).to_be_visible()
 
@@ -84,7 +93,7 @@ def test_install(page, out):
     expect(update).to_be_disabled()
     page.locator("#urls").fill("https://example.com")
     slug = detail.rsplit("/", 1)[-1]
-    retry_failed_save(page, update, f"{slug}/", "PATCH")
+    retry_failed_save(page, out, update, f"{slug}/", "PATCH")
     page.reload()
     expect(site).to_be_visible()
     expect(page.get_by_text("https://example.com/*", exact=True)).to_be_visible()

@@ -157,7 +157,9 @@ const ChatForm = ({
         <form
           onSubmit={handleSubmit(onSubmit)}
           onChange={() => {
-            if (errors.root) clearErrors("root");
+            if (!errors.root) return;
+            clearErrors("root");
+            void trigger(); // setError left isValid false, and the picture input does not recheck it
           }}
           className="p-6 space-y-5 bg-white"
         >
