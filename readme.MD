@@ -54,6 +54,10 @@ Every push to `main` runs the CI tests, builds an image (`ghcr.io/natnael340/ade
 
 PRs and pushes to `develop` only run checks: missing migrations, `migrate`, and `pytest`.
 
+Pushes to `main` also run `answer-quality` before the deploy, but only when something the answers depend on (bot code, test cases, `settings.py`, packages, the workflow) differs from the last version that passed. Models set in the server's `.production.env` are not seen by it. It builds the two test bots in `adey_apps/rag/evals/`, asks them every case and shows the numbers in the job summary. At least 95% of the questions a bot can't answer must be refused. A third bot checks that internal content never reaches a customer. A miss or a leak stops the release; the `continue-on-error` line in `.github/workflows/ci-cd.yml` is the switch. The job needs the repository secrets `OPENAI_API_KEY` and `TYPESAFE_API_KEY`.
+
+To run it yourself: `python manage.py create_eval_bots <your-user-email>`, then the `eval_rag` commands it prints. Each run adds its numbers to `adey_apps/rag/evals/results.jsonl`. Runs on the `eval-…` bots can't be compared with the older `customer-support` and `adey-customer-support` lines, which used hand-made bots.
+
 **Rollback:** re-run the `deploy` job of an older successful run in GitHub Actions, or run `./devops/scripts/deploy.sh <old-sha>` on the server.
 
 The production compose file no longer includes an in-compose `db` service. Configure an external database before deploying, with `DATABASE_URL` and `PG_VECTOR_DB_URL` set in `.production.env`.

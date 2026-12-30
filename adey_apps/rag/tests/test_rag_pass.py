@@ -95,3 +95,7 @@ def test_answer_step_uses_its_own_model(db, chat, settings, mocker):
     mocker.patch("adey_apps.rag.rag_pass.ChatOpenAI", side_effect=lambda model, temperature: model)
     rag = RagPass(chat)
     assert (rag.fast_llm, rag.answer_llm) == ("cheap-model", "strong-model")
+
+
+def test_model_compares_the_request_with_the_answer_before_judging():
+    assert list(GroundedAnswer.model_fields) == ["answer", "citations", "asked_for", "given", "answerable"]

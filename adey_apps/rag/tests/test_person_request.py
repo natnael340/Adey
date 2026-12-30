@@ -178,3 +178,28 @@ def test_open_dashboard_keeps_the_owner_seen(owned_chat, mocker):
             assert await call(seen_at) > first
 
     async_to_sync(scenario)()
+
+
+def test_private_answers_stay_out_of_person_requests_and_alerts(owned_chat, resource_factory, alert, outbox, mocker):
+    from types import SimpleNamespace
+    from adey_apps.rag.passes import answer
+
+    resource = resource_factory(chat=owned_chat, name="Secret directory")
+    Message.objects.create(chat=owned_chat, session_id=SESSION, message="Secret cost", message_type="AI")
+    resource.is_internal = True
+    resource.save()
+    router = mocker.patch("adey_apps.rag.router.TypeSafeClient").return_value.system_one
+    router.side_effect = [
+        SimpleNamespace(answers={"route": SimpleNamespace(choice=choice, confidence=1)})
+        for choice in ("human_request", "contact_details")
+    ]
+    for question, reply in [("A person please", AWAY), ("sam@example.com", CONTACT_SAVED)]:
+        result = answer(owned_chat, SESSION, question)
+        assert result.answer == reply and not result.sources
+        assert "Secret" not in router.call_args.kwargs["state"]
+        request = open_request(owned_chat, SESSION)
+        send_person_alert(request.pk)
+        email = outbox.outbox[-1]
+        assert "Secret" not in email.body + email.alternatives[0][0]
+    assert request.contact == "sam@example.com"
+    assert request.contact in email.body

@@ -6,6 +6,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -50,6 +51,7 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
 
   const createResource = async () => {
     if (api) {
+      setError("");
       try {
         await api.create_resource(identifier, resourceForm);
         onFormClose(false);
@@ -68,6 +70,18 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
         setResources(resources.filter((res) => res.slug !== resource_slug));
       } catch {
         setError("Could not remove the resource. Try again.");
+      }
+    }
+  };
+
+  const setInternal = async (resource_slug: string, is_internal: boolean) => {
+    if (api) {
+      setError("");
+      try {
+        await api.update_resource(identifier, resource_slug, { is_internal });
+        await fetchResources(api);
+      } catch {
+        setError("Could not change who can see this resource. Try again.");
       }
     }
   };
@@ -193,20 +207,35 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
                             resources.map((resource, index) => (
                               <div
                                 key={index}
-                                className="flex items-center justify-between p-3 bg-slate-50 rounded-lg"
+                                className="p-3 bg-slate-50 rounded-lg"
                               >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <a
                                   href={resource.document}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900 truncate"
+                                  className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900 max-w-full truncate"
                                 >
                                   <FileText className="h-4 w-4 text-slate-400 shrink-0" />
                                   <span className="truncate">
                                     {resource.name}
                                   </span>
+                                  {resource.is_internal && (
+                                    <Badge variant="secondary">Internal</Badge>
+                                  )}
                                 </a>
                                 <div className="flex items-center gap-1 shrink-0">
+                                  {resource.is_internal && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() =>
+                                        setInternal(resource.slug, false)
+                                      }
+                                    >
+                                      Show to customers
+                                    </Button>
+                                  )}
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -219,6 +248,29 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
                                 </div>
+                              </div>
+                              {!resource.is_internal &&
+                                resource.internal_hint && (
+                                  <div
+                                    role="alert"
+                                    className="mt-2 flex items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                                  >
+                                    <span>
+                                      {resource.internal_hint === "Unclosed [internal] marker"
+                                        ? "[internal] is never closed, so everything after it is hidden from customers."
+                                        : `This looks internal because it contains “${resource.internal_hint}”. Customers can get answers from it.`}
+                                    </span>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() =>
+                                        setInternal(resource.slug, true)
+                                      }
+                                    >
+                                      Mark as internal
+                                    </Button>
+                                  </div>
+                                )}
                               </div>
                             ))
                           )}

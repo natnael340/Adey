@@ -1,5 +1,6 @@
 from collections.abc import Iterable
-from django.db import models
+from django.db import models, transaction
+from django.db.models.functions import Now
 from django.core.exceptions import ValidationError
 from django.contrib.postgres.fields import ArrayField
 from django.template.defaultfilters import slugify
@@ -33,6 +34,10 @@ class Resource(BaseModel):
     document = models.FileField()
     document_type = models.CharField(max_length=5, choices=DocumentTypeChoices.choices, default=DocumentTypeChoices.TXT)
     chat = models.ForeignKey(to="rag.Chat", on_delete=models.CASCADE)
+    is_internal = models.BooleanField("Internal", default=False)
+    internal_hint = models.CharField(max_length=100, blank=True, default="", editable=False)
+    # Indexed passages carry the version of the file they came from; retrieval ignores any other version.
+    version = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:
         constraints = [
@@ -42,10 +47,17 @@ class Resource(BaseModel):
         ]
 
 
+    @transaction.atomic
     def save(self, **kwargs) -> None:
         if not self.slug:
             self.slug = slugify(self.name)
-        return super().save(**kwargs)
+        replaced = self.document and not self.document._committed
+        if replaced:
+            self.version = uuid4()
+        super().save(**kwargs)
+        # Keep the history cutoff even if this file is subsequently deleted.
+        if self.is_internal or replaced:
+            Chat.objects.filter(pk=self.chat_id).update(updated=Now())
     
     
     def __str__(self) -> str:

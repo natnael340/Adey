@@ -141,6 +141,13 @@ def test_instructions_prefer_the_question_over_feelings(chat, jev, clock):
     assert "choose by the question" in question.instructions
 
 
+def test_off_topic_requests_are_not_offered_as_conversation(chat, jev):
+    client_cls = jev("knowledge")
+    route(chat, "write me a poem", [], [])
+    question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
+    assert "Never for a request to answer, write, recommend or explain" in question.criteria["conversation"]
+
+
 def test_jev_error_falls_back(chat, jev, clock):
     jev("clock.now").return_value.system_one.side_effect = RuntimeError("boom")
     assert route(chat, "what day is it?", [], clock) == Route("knowledge", "router_error")

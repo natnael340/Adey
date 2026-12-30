@@ -4,7 +4,7 @@ from django.conf import settings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from adey_apps.rag.constants import RAG_ANSWER_PROMPT, RAG_CONDENSE_PROMPT, RAG_REFUSAL, RAG_SELECT_PROMPT
 from adey_apps.rag.models import Chat
@@ -24,7 +24,13 @@ class GroundedAnswer(BaseModel):
     # answer first: the model fills fields in order, and deciding answerable up front made it refuse clear answers
     answer: str
     citations: list[str]
-    answerable: bool
+    # what was asked for against what was given: judged directly, "no phone number, but email us" counted as an answer
+    asked_for: str = Field(default="", description="The specific thing or things the customer asked for, in a few words")
+    given: str = Field(default="", description=(
+        "Which of the things in asked_for the answer actually gives. "
+        "'nothing' if it says they aren't available or gives something else instead"
+    ))
+    answerable: bool = Field(description="False if given is nothing")
 
 
 def label_passages(chunks: list[Chunk]) -> dict[str, Chunk]:

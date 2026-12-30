@@ -140,6 +140,7 @@ class Api {
     const form = new FormData();
     form.append("name", resource_form.name);
     form.append("document", resource_form.document);
+    form.append("is_internal", String(!!resource_form.is_internal));
 
     const { data } = await this.axios.post<ResourceFormType>(
       `rag/${chat_slug}/resource/`,
@@ -151,6 +152,19 @@ class Api {
   async get_resources(chat_slug: string) {
     const { data } = await this.axios.get<ResourceDataTypeWithPagination>(
       `rag/${chat_slug}/resource/`
+    );
+    return data;
+  }
+
+  async update_resource(
+    chat_slug: string,
+    resource_slug: string,
+    resource_form: Partial<ResourceFormType>
+  ) {
+    const { document, ...fields } = resource_form;
+    const { data } = await this.axios.patchForm<ResourceFormType>(
+      `rag/${chat_slug}/resource/${resource_slug}/`,
+      document ? { ...fields, document } : fields
     );
     return data;
   }

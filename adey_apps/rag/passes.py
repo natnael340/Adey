@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import TypedDict
 
 from django.conf import settings
+from django.db.models import F
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
@@ -27,6 +28,8 @@ def recent_history(
     chat: Chat, session_id: str, turns: int = HISTORY_TURNS, before_id: int | None = None
 ) -> list[BaseMessage]:
     messages = Message.objects.filter(chat=chat, session_id=session_id).exclude(message_type=MessageTypeChoices.SYSTEM)
+    # Answers have no per-file provenance. Keep customer questions across bot edits.
+    messages = messages.exclude(message_type=MessageTypeChoices.AI, created__lte=F("chat__updated"))
     if before_id is not None:
         messages = messages.filter(id__lt=before_id)
     rows = messages.order_by("-id")[: 2 * turns]

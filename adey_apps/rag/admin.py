@@ -8,7 +8,7 @@ from adey_apps.rag.models import Resource, Chat, ChatSkill, Message, AgentTool, 
 
 @admin.register(Resource)
 class ResourceAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "chat")
+    list_display = ("name", "slug", "chat", "is_internal", "internal_hint")
 
 
 @admin.register(Chat)

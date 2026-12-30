@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 import base64
 from datetime import datetime
@@ -13,9 +14,13 @@ from django.db.models import Count
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import FileExtensionValidator
 
+from adey_apps.rag.ingest import find_internal_hint, load_resource
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, AgentTool, WidgetPreference, HumanHandOff
 from adey_apps.adey_commons.serializers import ManyToManyListField, SessionDefault, BotDefault
+
+logger = logging.getLogger(__name__)
+
 
 class AssistantCharacterSerializer(serializers.ModelSerializer):
     class Meta:
@@ -161,7 +166,8 @@ class ResourceSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document', "document_type")
+        fields = ('name', 'slug', 'document', "document_type", "is_internal", "internal_hint")
+        read_only_fields = ("internal_hint",)
 
     
     def create(self, validated_data):
@@ -171,11 +177,35 @@ class ResourceSerializer(serializers.ModelSerializer):
 
         validated_data["chat"] = chat
 
-        return super().create(validated_data)
+        return self.scan(super().create(validated_data))
+
+    def update(self, instance, validated_data):
+        # a multipart PUT turns a missing checkbox into False, which would silently publish the document
+        if "is_internal" not in self.initial_data:
+            validated_data.pop("is_internal", None)
+        file_changed = "document" in validated_data
+        published = instance.is_internal and not validated_data.get("is_internal", True)
+        instance = super().update(instance, validated_data)
+        if file_changed or published:
+            instance.chat.status = "ready"
+            instance.chat.save()
+        return self.scan(instance) if file_changed or "name" in validated_data else instance
+
+    def scan(self, instance):
+        try:
+            instance.internal_hint = find_internal_hint(instance, load_resource(instance))
+        except Exception:
+            # an unreadable file fails the build too, so nothing from it reaches customers
+            logger.exception("could not scan resource=%s", instance.pk)
+            instance.internal_hint = ""
+        instance.save(update_fields=["internal_hint"])
+        return instance
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
 
+        if 'document' not in attrs:
+            return attrs
         file = attrs['document']
         initial_bytes = file.read(2048)
         file.seek(0)  # reset pointer for further processing
@@ -211,7 +241,7 @@ class ResourceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document')
+        fields = ('name', 'slug', 'document', 'is_internal', 'internal_hint')
 
     def get_document(self, instance: Resource):
         return instance.document.url

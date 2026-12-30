@@ -1,5 +1,8 @@
 import pytest
 import json
+from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -63,6 +66,68 @@ def test_build_endpoint_indexes_chat(chat, logged_in_client, mocker):
     index.assert_called_once_with(chat)
     chat.refresh_from_db()
     assert chat.status == "finished"
+
+
+def _upload(client, chat, content, **data):
+    file = SimpleUploadedFile("notes.txt", content)
+    return client.post(reverse("resource-list", args=[chat.slug]), {"name": "Notes", "document": file, **data})
+
+
+def test_upload_that_looks_internal_is_accepted_with_a_warning(chat, logged_in_client):
+    response = _upload(logged_in_client, chat, b"For internal use only. Margin 40%.")
+    assert response.status_code == 201
+    assert response.json()["internal_hint"] == "internal use only"
+    assert response.json()["is_internal"] is False
+    [listed] = logged_in_client.get(reverse("chat-detail", args=[chat.slug])).json()["resources"]
+    assert (listed["is_internal"], listed["internal_hint"]) == (False, "internal use only")
+
+
+def test_upload_can_be_marked_internal(chat, logged_in_client):
+    assert _upload(logged_in_client, chat, b"Margin 40%.", is_internal="true").json()["is_internal"] is True
+
+
+def test_upload_that_cannot_be_scanned_is_still_accepted(chat, logged_in_client):
+    file = SimpleUploadedFile("scan.pdf", b"%PDF-1.4\nbroken")
+    response = logged_in_client.post(reverse("resource-list", args=[chat.slug]), {"name": "Scan", "document": file})
+    assert response.status_code == 201
+
+
+@pytest.fixture
+def internal_resource(chat, resource_factory):
+    return resource_factory(chat=chat, is_internal=True, internal_hint="staff only", document_type="TXT",
+                            document=ContentFile(b"Staff only.", name="n.txt"))
+
+
+def _edit(client, method, resource, data):
+    return getattr(client, method)(reverse("resource-detail", args=[resource.chat.slug, resource.slug]),
+                                   encode_multipart(BOUNDARY, data), content_type=MULTIPART_CONTENT)
+
+
+def test_internal_flag_can_be_changed_without_sending_the_file(internal_resource, logged_in_client):
+    version = internal_resource.version
+    assert _edit(logged_in_client, "patch", internal_resource, {"is_internal": "false"}).status_code == 200
+    internal_resource.refresh_from_db()
+    assert internal_resource.is_internal is False
+    assert internal_resource.version == version
+
+
+@pytest.mark.parametrize("method", ["patch", "put"])
+def test_replacing_the_file_keeps_the_internal_flag_and_rescans(method, internal_resource, logged_in_client):
+    version = internal_resource.version
+    data = {"name": "Hours", "document": SimpleUploadedFile("n.txt", b"Open 9-5.")}
+    response = _edit(logged_in_client, method, internal_resource, data)
+    assert response.status_code == 200
+    internal_resource.refresh_from_db()
+    assert internal_resource.is_internal is True
+    assert internal_resource.internal_hint == ""
+    assert internal_resource.version != version
+
+
+def test_other_users_cannot_change_the_internal_flag(internal_resource, client, user_factory):
+    client.force_login(user_factory())
+    assert _edit(client, "patch", internal_resource, {"is_internal": "false"}).status_code in (401, 404)
+    internal_resource.refresh_from_db()
+    assert internal_resource.is_internal is True
 
 
 def _skills_url(chat, pk=None, validate=False):
@@ -188,6 +253,11 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
     assert logged_in_client.get(url).status_code == 200
 
 
+def test_unclosed_internal_marker_warns_even_when_nothing_public_remains(chat, logged_in_client):
+    response = _upload(logged_in_client, chat, b"[internal]Margin 40%")
+    assert "unclosed" in response.json()["internal_hint"].lower()
+
+
 def test_http_limit_returns_notice_without_queueing_ai(chat, client, mocker, subscribe_owner):
     mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
@@ -306,6 +376,15 @@ def test_conversation_messages_can_still_be_listed(logged_in_client, user_with_p
     response = logged_in_client.get(f"{reverse('bot-messages-list')}{chat.slug}/s1/")
     assert response.status_code == 200
     assert [row["message"] for row in response.json()["results"]] == ["hi"]
+
+
+def test_renaming_a_resource_refreshes_title_warnings(chat, logged_in_client, resource_factory):
+    resource = resource_factory(chat=chat, name="FAQ", document_type="TXT",
+                                document=ContentFile(b"We run payroll for small firms.", name="f.txt"))
+    for name, hint in [("Payroll 2026", "Payroll"), ("FAQ", "")]:
+        response = _edit(logged_in_client, "patch", resource, {"name": name})
+        assert response.status_code == 200
+        assert response.json()["internal_hint"] == hint
 
 
 def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with_password, chat_factory, subscribe_owner, mocker):

@@ -11,7 +11,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
-    services:
+    services: &services
       postgres:
         image: pgvector/pgvector:pg16
         env:
@@ -26,7 +26,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
-    env:
+    env: &env
       DJANGO_ENV: test
       ENVIRONMENT: development
       DEBUG: "True"
@@ -45,26 +45,31 @@ jobs:
       TOOL_CONFIG_KEY: Y2lfdGVzdF9rZXlfZm9yX3Rvb2xfY29uZmlnc18zMmI=
 
     steps:
-      - name: Checkout code
+      - &checkout
+        name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - &python
+        name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
-      - name: Install system packages
+      - &system-packages
+        name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y libmagic1
 
-      - name: Install dependencies
+      - &dependencies
+        name: Install dependencies
         run: pip install -r requirements-dev.txt
 
       - name: Check for missing migrations
         run: python manage.py makemigrations --check --dry-run
 
-      - name: Apply migrations
+      - &migrate
+        name: Apply migrations
         run: python manage.py migrate --noinput
 
       - name: Run tests
@@ -99,9 +104,90 @@ jobs:
       - name: Check it stays small
         run: test "$(gzip -c dist/index.js | wc -c)" -lt 20000
 
-  build-image:
+  bot-changes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      passed: ${{ steps.passed.outputs.cache-hit }}
+
+    steps:
+      - *checkout
+
+      # Compares with the last version that passed, so a failed version cannot ship behind an unrelated change.
+      - name: Fingerprint everything the bot's answers depend on
+        id: key
+        run: echo "key=answer-quality-${{ hashFiles('.github/workflows/ci-cd.yml', 'adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an earlier pass
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: .answer-quality-passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+  answer-quality:
+    needs: bot-changes
+    if: needs.bot-changes.outputs.passed != 'true'
+    continue-on-error: false  # THE SWITCH: false = a missed target or a leak stops the release; true = it only warns
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *services
+    env: *env
+
+    steps:
+      - *checkout
+      - *python
+      - *system-packages
+      - *dependencies
+      - *migrate
+
+      - name: Measure answer quality
+        timeout-minutes: 15
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          DJANGO_SUPERUSER_PASSWORD: ci
+        run: |
+          python manage.py createsuperuser --noinput --email eval@adey.test
+          python manage.py create_eval_bots eval@adey.test
+          python manage.py create_leak_bot eval@adey.test
+          failed=0
+          for bot in printavenue adey leaks; do
+            slug="eval-$bot"
+            if [ "$bot" = leaks ]; then slug=leak-test-bot; fi
+            python manage.py eval_rag "$slug" "adey_apps/rag/evals/$bot.jsonl" --pass router --out "answers-$bot.jsonl" > "log-$bot.txt" 2>&1 || failed=1
+            tail -n 20 "log-$bot.txt"
+            result=$(grep -E '^pass=|Error: ' "log-$bot.txt" | tail -n 2 || true)
+            printf '**%s**\n\n```\n%s\n```\n' "$bot" "$result" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$failed" = 1 ]; then
+            echo "::warning title=Answer quality::A bot missed its target or could not be measured. See the job summary."
+            exit 1
+          fi
+          touch .answer-quality-passed
+
+      - name: Remember that this version passed
+        uses: actions/cache/save@v4
+        with:
+          path: .answer-quality-passed
+          key: ${{ needs.bot-changes.outputs.key }}
+
+      - name: Keep the answers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: answers
+          path: answers-*.jsonl
+
+  build-image:
+    # A skipped answer-quality job must not stop the release; a failed or timed out job (which counts as cancelled) must.
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.test.result == 'success' && needs.bot-changes.result == 'success'
+      && needs.answer-quality.result != 'cancelled' }}
+    needs: [test, bot-changes, answer-quality]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -134,7 +220,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.build-image.result == 'success' }}
     needs: build-image
     runs-on: ubuntu-latest
     environment: production
@@ -168,7 +254,7 @@ jobs:
 
   # After the backend, so a new widget never meets an old API.
   release-widget:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.widget.result == 'success' && needs.deploy.result == 'success' }}
     needs: [widget, deploy]
     runs-on: ubuntu-latest
     environment: production

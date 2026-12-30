@@ -3,7 +3,7 @@ from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 
 from adey_apps.rag import db as rag_db
-from adey_apps.rag.ingest import index_chat, load_resource, split_documents, split_table
+from adey_apps.rag.ingest import find_internal_hint, index_chat, load_resource, split_documents, split_table, strip_internal
 from adey_apps.rag.utils import clean_text
 
 
@@ -22,7 +22,7 @@ def test_load_resource_reads_text_through_storage(db, resource_factory):
     [doc] = load_resource(resource)
     assert doc.page_content == "Shipping takes 3 days."
     assert doc.metadata == {"chat_id": str(resource.chat.identifier), "title": "FAQ",
-                            "resource": resource.slug, "type": "TXT", "page": None}
+                            "resource": resource.slug, "version": str(resource.version), "type": "TXT", "page": None}
 
 
 def test_split_documents_prefixes_markdown_section_path(db, resource_factory):
@@ -146,3 +146,162 @@ def test_index_chat_keeps_old_index_when_embedding_fails(pg_vector_db, fake_rag_
 def test_clean_text_normalizes_line_endings():
     assert clean_text("a  \r\nb\r\n\r\n\r\n\r\nc") == "a\nb\n\nc"
     assert clean_text("a\rb") == "a\nb"
+
+
+@pytest.mark.parametrize("text, public", [
+    ("Open 9-5. [internal]Margin 40%.[/internal] Call us.", "Open 9-5.  Call us."),
+    ("a [INTERNAL] secret [ / Internal ] b", "a  b"),
+    ("a\n[internal]\nsecret\n[/internal]\nb", "a\nb"),
+    ("a [internal] secret, never closed", "a "),
+    ("secret, opening marker lost [/internal] b", " b"),
+    ("a [internal] secret [internal] secret [/internal] secret", "a "),
+    ("Our internal medicine team [see page 2]", "Our internal medicine team [see page 2]"),
+])
+def test_strip_internal_hides_marked_text_and_fails_closed(text, public):
+    assert strip_internal(text) == public
+
+
+@pytest.mark.parametrize("document_type, content", [
+    ("MD", r"Open 9-5. \[internal\]Margin\[/internal\] Call us."),
+    ("MD", "Open 9-5. [**internal**]Margin[/**internal**] Call us."),
+    ("MD", "Open 9-5. [~~in__ter__nal~~]Margin[/`internal`] Call us."),
+    ("HTML", "Open 9-5. [<b>internal</b>]Margin[/<i>internal</i>] Call us."),
+    ("JSON", r'{"a":"Open 9-5. [in\\ternal]Margin[/in\\ternal] Call us."}'),
+    ("JSON", r'{"a":"Open 9-5. [in\nternal]Margin[/in\nternal] Call us."}'),
+    ("MD", "Open 9-5. &#91;internal&#93;Margin&#91;/internal&#93; Call us."),
+    ("TXT", "Open 9-5. [in\u200bternal\u2060]Margin[/\ufeffinternal] Call us."),
+    ("TXT", "Open 9-5. ［ＩＮＴＥＲＮＡＬ］Margin［／internal］ Call us."),
+    ("TXT", "Open 9-5. [internal note]Margin[/internal note] Call us."),
+    ("TXT", "Open 9-5.\n[internal]Margin 40%.[/internal]\nCall us."),
+    ("MD", "# Hours\nOpen 9-5.\n[internal]\n## Pricing notes\nMargin 40%.\n[/internal]\n# Contact\nCall us."),
+    ("HTML", "<p>Open 9-5.</p><!-- [internal] --><p>Margin 40%.</p><!-- [/internal] --><p>Call us.</p>"),
+    ("HTML", "<p>Open 9-5.</p><p>[<span>internal</span>]</p><p>Margin 40%.</p><p>[/<span>internal</span>]</p><p>Call us.</p>"),
+    ("CSV", "topic,note\nhours,Open 9-5.\n[internal]\nmargin,Margin 40%.\n[/internal]\ncontact,Call us."),
+    ("JSON", '{"a": "Open 9-5.", "b": "[internal]Margin 40%.[/internal]", "c": "Call us."}'),
+])
+def test_marked_part_is_left_out_of_every_text_format(db, resource_factory, document_type, content):
+    resource = resource_factory(document_type=document_type, document=ContentFile(content.encode(), name="f"))
+    text = "\n".join(c.page_content for c in split_documents(load_resource(resource)))
+    assert "Open 9-5." in text and "Call us." in text
+    assert "Margin" not in text and "Pricing notes" not in text and "internal" not in text.lower()
+
+
+def make_pdf(*pages):
+    """A real PDF, one list of lines per page. pypdf rebuilds the missing cross-reference table."""
+    kids = " ".join(f"{10 + 2 * i} 0 R" for i in range(len(pages)))
+    objects = ["1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj",
+               f"2 0 obj <</Type /Pages /Kids [{kids}] /Count {len(pages)}>> endobj",
+               "3 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj"]
+    for i, lines in enumerate(pages):
+        content = "BT /F1 12 Tf 72 720 Td " + " ".join(f"({line}) Tj 0 -20 Td" for line in lines) + " ET"
+        objects += [f"{10 + 2 * i} 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    f"/Resources <</Font <</F1 3 0 R>>>> /Contents {11 + 2 * i} 0 R>> endobj",
+                    f"{11 + 2 * i} 0 obj <</Length {len(content)}>> stream\n{content}\nendstream endobj"]
+    return "\n".join(["%PDF-1.4", *objects, "trailer <</Root 1 0 R>>", "startxref", "0", "%%EOF"]).encode()
+
+
+def test_marked_part_can_wrap_and_span_pdf_pages(db, resource_factory):
+    pdf = make_pdf(["Open 9-5. [", "internal ]", "Margin 40%."], ["Supplier list."], ["Cost sheet. [/internal]", "Call us."])
+    docs = load_resource(resource_factory(document_type="PDF", document=ContentFile(pdf, name="f.pdf")))
+    assert [(d.metadata["page"], d.page_content.strip()) for d in docs] == [(1, "Open 9-5."), (3, "Call us.")]
+
+
+def test_index_chat_never_reads_or_embeds_internal_documents(pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory):
+    public = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open 9-5.", name="a.txt"))
+    resource_factory(chat=chat, document_type="TXT", is_internal=True, document=ContentFile(b"Margin 40%.", name="b.txt"))
+    load = mocker.patch("adey_apps.rag.ingest.load_resource", side_effect=load_resource)
+    assert index_chat(chat) == 1
+    assert [c.args[0] for c in load.call_args_list] == [public]
+
+
+def test_index_chat_drops_chunks_of_a_document_marked_internal(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Margin 40%.", name="a.txt"))
+    index_chat(chat)
+    resource.is_internal = True
+    resource.save()
+    assert index_chat(chat) == 0
+    assert rag_db.get_chunk_store().similarity_search("x", k=10, filter={"chat_id": str(chat.identifier)}) == []
+
+
+@pytest.mark.parametrize("name, content, hint", [
+    ("Team directory", "INTERNAL USE\nONLY\nAna, ext. 12", "INTERNAL USE ONLY"),
+    ("Q3 meeting notes", "Raise prices in May.", "meeting notes"),
+    ("q3_meeting_notes.txt", "Raise prices in May.", "meeting_notes"),
+    ("Roadmap", "Kiosk app in June. Do not share with customers.", "Do not share"),
+    ("Handbook", "Open 9-5. [internal]Confidential margin[/internal]", ""),
+    ("FAQ", "Our internal medicine clinic is open 9-5.", ""),
+])
+def test_find_internal_hint(db, resource_factory, name, content, hint):
+    resource = resource_factory(name=name, document_type="TXT", document=ContentFile(content.encode(), name="f.txt"))
+    assert find_internal_hint(resource, load_resource(resource)) == hint
+
+
+def test_index_chat_flags_existing_documents_that_look_internal(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Staff only: door code.", name="a.txt"))
+    index_chat(chat)
+    resource.refresh_from_db()
+    assert resource.internal_hint == "Staff only"
+
+
+@pytest.mark.parametrize("title", ["Staff directory", "Employee directory", "Payroll 2026", "Salaries",
+                                   "Supplier costs", "Supplier prices", "Cost price"])
+def test_sensitive_titles_warn(db, resource_factory, title):
+    assert find_internal_hint(resource_factory(name=title), [])
+
+
+def test_internal_link_keeps_public_text():
+    text = "See [Internal](/x) doors. Open 9-5."
+    assert strip_internal(text) == text
+
+
+def test_nested_json_preserves_repeated_keys_and_marker_pairs(db, resource_factory):
+    content = b'{"a":{"[internal]":"","x":"secret1","[/internal]":"","b":"public","[internal]":"","y":"secret2","[/internal]":""}}'
+    resource = resource_factory(document_type="JSON", document=ContentFile(content, name="f.json"))
+    [doc] = load_resource(resource)
+    assert "secret" not in doc.page_content
+    assert "public" in doc.page_content
+
+
+def test_parentheses_in_plain_text_do_not_turn_a_marker_into_a_link(db, resource_factory):
+    resource = resource_factory(document_type="TXT", document=ContentFile(b"[internal](secret)", name="f.txt"))
+    docs = load_resource(resource)
+    assert "secret" not in docs[0].page_content
+    assert "unclosed" in find_internal_hint(resource, docs).lower()
+
+
+@pytest.mark.parametrize("kind, text", [
+    ("TXT", "[Internal medicine]"),
+    ("MD", "[Internal Medicine][1]"),
+    ("MD", "![Internal view](my pic.png)"),
+    ("HTML", '<a href="/my page">Internal Medicine</a>'),
+    ("HTML", '<script>var a=["internal",1]</script>'),
+    ("JSON", '{"departments":["Internal medicine","Cardiology"],"h":"Public"}'),
+    ("JSON", '{"departments":["internal"],"h":"Public"}'),
+])
+def test_ordinary_brackets_keep_public_content(db, resource_factory, kind, text):
+    content = text if kind == "JSON" else text + " Public"
+    resource = resource_factory(name="FAQ", document_type=kind, document=ContentFile(content.encode(), name="f"))
+    docs = load_resource(resource)
+    assert "Public" in docs[0].page_content
+    assert not find_internal_hint(resource, docs)
+
+
+def test_escaped_markers_leave_no_backslashes():
+    assert strip_internal(r"Open \[internal\]secret\[/internal\] today") == "Open  today"
+
+
+def test_inline_private_note_is_still_hidden():
+    assert "secret" not in strip_internal("[internal: secret]")
+
+
+@pytest.mark.parametrize("text", ["We run payroll", "Proof of salary", "See the staff directory",
+                                  "Buy at cost price", "Compare supplier costs"])
+def test_sensitive_title_words_do_not_warn_in_prose(db, resource_factory, text):
+    resource = resource_factory(name="FAQ", document_type="TXT", document=ContentFile(text.encode(), name="f"))
+    assert not find_internal_hint(resource, load_resource(resource))
+
+
+@pytest.mark.parametrize("text", ["Open [internal section]secret[/internal section] today",
+                                  "Open [internal - staff]secret[/internal - staff] today"])
+def test_labelled_closing_markers_still_hide_what_came_before(text):
+    assert strip_internal(text) == " today"

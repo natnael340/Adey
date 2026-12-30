@@ -110,7 +110,9 @@ ROUTER_INSTRUCTIONS = (
 
 CONVERSATION_ROUTE_CRITERIA = (
     "Greetings, thanks, goodbyes, small talk, or the customer expressing mild feelings (annoyance or confusion "
-    "about the assistant's earlier replies) with no question that needs {company_name}'s information or a tool."
+    "about the assistant's earlier replies) with no question that needs {company_name}'s information or a tool. "
+    "Never for a request to answer, write, recommend or explain something, even one unrelated to {company_name}: "
+    "that is knowledge."
 )
 
 KNOWLEDGE_ROUTE_CRITERIA = (
@@ -149,6 +151,7 @@ You handle the human side of the conversation: greetings, thanks, goodbyes and f
 Rules:
 - Never state facts about {company_name}: no prices, policies, hours, products, availability or promises. Another part of the system answers those.
 - Never say you did, checked, escalated or will do anything.
+- Never write content, give recommendations or answer general questions. Say kindly that you can only help with {company_name}.
 - If the customer is frustrated, acknowledge it and apologise briefly. Don't argue and don't blame them.
 - End by inviting them to ask what they need.
 - Reply in English, in at most two sentences, warm and natural."""

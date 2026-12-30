@@ -1,0 +1,85 @@
+{
+  "document": "PrintAvenue Holiday Calendar 2026",
+  "owner": "Jakub Lewandowski, Logistics",
+  "published": "2026-09-22",
+  "christmas_2026": {
+    "description": "Last day to place an order for delivery before 24 December 2026",
+    "applies_to": "DTG, sublimation and digital paper print orders",
+    "production_note": "Embroidery and screen printing orders must be placed 5 business days earlier than the dates listed below.",
+    "order_cutoffs": [
+      {
+        "zone": "PL",
+        "service": "InPost / DPD Courier",
+        "cutoff": "2026-12-16"
+      },
+      {
+        "zone": "PL",
+        "service": "DPD Express next day",
+        "cutoff": "2026-12-19"
+      },
+      {
+        "zone": "EU1",
+        "countries": [
+          "DE",
+          "CZ",
+          "SK",
+          "LT"
+        ],
+        "cutoff": "2026-12-11"
+      },
+      {
+        "zone": "EU2",
+        "countries": [
+          "FR",
+          "NL",
+          "BE",
+          "AT",
+          "DK",
+          "SE"
+        ],
+        "cutoff": "2026-12-10"
+      },
+      {
+        "zone": "EU3",
+        "countries": [
+          "ES",
+          "PT",
+          "IT",
+          "IE",
+          "GR",
+          "FI"
+        ],
+        "cutoff": "2026-12-08"
+      },
+      {
+        "zone": "UK",
+        "cutoff": "2026-12-04"
+      },
+      {
+        "zone": "NA",
+        "countries": [
+          "US",
+          "CA"
+        ],
+        "cutoff": "2026-12-01"
+      }
+    ]
+  },
+  "closures": [
+    {
+      "what": "Production (both facilities)",
+      "from": "2026-12-24",
+      "to": "2027-01-01"
+    },
+    {
+      "what": "Customer support",
+      "from": "2026-12-24",
+      "to": "2027-01-03",
+      "reopens": "2027-01-04"
+    }
+  ],
+  "black_friday": {
+    "date": "2026-11-27",
+    "note": "Promo codes cannot be combined with bulk discounts."
+  }
+}
