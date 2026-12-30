@@ -1,10 +1,11 @@
 from datetime import timedelta
+from time import perf_counter
 
 import pytest
 from django.utils import timezone
 
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
-from adey_apps.rag.limits import receive_question
+from adey_apps.rag.limits import contact_key, receive_question
 from adey_apps.rag.models import Message
 from adey_apps.rag.person_request import open_request, request_person
 from adey_apps.users.models import Plan
@@ -142,7 +143,7 @@ def test_warn_once_past_early_threshold(chat, subscribe_owner, settings, mailout
     assert "17 of 20" in mailoutbox[0].body
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("person_first", [True, False])
 @pytest.mark.parametrize("online,contact", [(False, "Email sam@example.com please"), (True, "Call +251 911 223344")])
 def test_contact_over_limit(chat, subscribe_owner, settings, mailoutbox, mocker, person_first, online, contact):
@@ -203,3 +204,55 @@ def test_contact_in_first_blocked_message(chat, subscribe_owner, settings, mailo
     assert open_request(chat, "a").contact == "Call me on 0911 223344"
     assert len(mailoutbox) == 1
     assert "0911 223344" in mailoutbox[0].body
+
+
+def test_contact_detection_is_bounded():
+    start = perf_counter()
+    for text in ("order" + " " * 5000 + "x", "9" * 100_000, "1 " * 50_000):
+        assert not contact_key(text)
+    assert perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize("text", [
+    "ticket 10482213", "booking reference 88231045", "order id 1048221300",
+    "order AB-10482213", "tracking: 0911223344", "SKU 4006381333931",
+    "10482213", "it costs 1500000", "on 2026-12-29", "I booked 2026-12-29 to 2026-12-31",
+    "4111 1111 1111 1111", "card 4111-1111-1111-1111", "reference 123456789",
+])
+def test_numbers_that_are_not_contacts(text):
+    assert not contact_key(text)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_over_limit_contact_correction(chat, subscribe_owner, settings, mailoutbox, mocker):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    subscribe_owner(chat, 0)
+    receive_question(chat, "a", "Ticket 10482213")
+    assert not open_request(chat, "a").contact
+    for count, (contact, repeat) in enumerate([
+        ("sam@exmaple.com", "sam@exmaple.com"),
+        ("Sorry, sam@example.com", "sam@example.com"),
+        ("Call +251\u00a0911\u2011223\u2011344", "+251 911-223-344"),
+    ], start=1):
+        notice, _ = receive_question(chat, "a", contact)
+        assert notice.message == PERSON_CONTACT_SAVED
+        assert contact in mailoutbox[-1].body
+        receive_question(chat, "a", repeat)
+        assert open_request(chat, "a").contact == contact
+        assert len(mailoutbox) == count + 1
+        assert Message.objects.filter(message=PERSON_CONTACT_SAVED).count() == count
+
+
+@pytest.mark.django_db(transaction=True)
+def test_correction_is_committed_before_alert(chat, subscribe_owner, mocker):
+    from django.db import connection
+
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    subscribe_owner(chat, 0)
+    receive_question(chat, "a", "sam@exmaple.com")
+    committed = []
+    alert.delay.side_effect = lambda pk: committed.append(connection.get_autocommit())
+    receive_question(chat, "a", "sam@example.com")
+    assert committed == [True]

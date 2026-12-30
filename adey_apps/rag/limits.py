@@ -7,7 +7,7 @@ from django.utils import timezone
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
 from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest, PersonRequestReason
-from adey_apps.rag.person_request import request_person
+from adey_apps.rag.person_request import request_person, save_contact
 from adey_apps.users.models import Subscription
 from adey_apps.users.tasks import send_usage_warning
 
@@ -57,14 +57,29 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
     return question, True
 
 
-# The model that normally routes contact details is unavailable over the limit.
-CONTACT = re.compile(r"[\w.+-]{1,64}@[\w.-]{1,253}\.\w+|(?<!\w)\+?(?:\d[ ().-]*){6,14}\d(?!\w)")
-REFERENCE = re.compile(r"\b(?:order|invoice|account)\s*(?:number|no\.?)?\s*(?:is|[:#])?\s*[\d-]+", re.I)
+EMAIL = re.compile(r"[\w.+-]{1,64}@[\w.-]{1,253}\.\w+")
+REFERENCE = re.compile(r"\b(?:ticket|booking|reference|ref|order|tracking|sku|invoice|account|card)\b", re.I)
+PHONE = re.compile(r"(?<!\w)\+?\d[\d ().-]*")
+
+
+def contact_key(text: str) -> str:
+    text = " ".join(text.split()).replace("‑", "-").replace("‐", "-")
+    email = EMAIL.search(text)
+    if email:
+        return email.group().casefold()
+    if REFERENCE.search(text):
+        return ""
+    phone = PHONE.search(text)
+    if not phone or re.search(r"\d{4}-\d{2}-\d{2}", phone.group()):
+        return ""
+    digits = re.sub(r"\D", "", phone.group())
+    return digits if 9 <= len(digits) <= 12 else ""
 
 
 def _pass_to_team(question: Message) -> Message:
     chat, session_id = question.chat, question.session_id
-    contact = question.message if CONTACT.search(REFERENCE.sub("", question.message)) else ""
+    key = contact_key(question.message)
+    contact = question.message if key else ""
     reply = request_person(chat, session_id, PersonRequestReason.LIMIT_REACHED, contact=contact)
 
     # Serialize simultaneous follow-ups so only one notice is posted.
@@ -72,6 +87,9 @@ def _pass_to_team(question: Message) -> Message:
         waiting = PersonRequest.objects.select_for_update().filter(chat=chat, session_id=session_id).first()
         if not waiting:  # someone took over
             return question
+        if key and key != contact_key(waiting.contact):
+            reply = save_contact(chat, session_id, contact, after_commit=True)
+            return post_to_customer(chat, session_id, reply, MessageTypeChoices.SYSTEM)
         last = (
             Message.objects.filter(chat=chat, session_id=session_id)
             .exclude(message_type=MessageTypeChoices.HUMAN)

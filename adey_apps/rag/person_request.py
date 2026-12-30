@@ -1,6 +1,7 @@
 import logging
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils.timezone import now
 
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED, PERSON_REPLY_PREFIX
@@ -39,9 +40,7 @@ def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "
     request, created = PersonRequest.objects.get_or_create(
         chat=chat, session_id=session_id, defaults={**alert, "contact": contact}
     )
-    if contact and not created and not request.contact:
-        return save_contact(chat, session_id, contact)
-    if created or not recently_alerted(request):
+    if created or (not contact and not recently_alerted(request)):
         PersonRequest.objects.filter(pk=request.pk).update(**alert)
         push_waiting(chat, session_id, True)
         _queue_alert(request)
@@ -63,12 +62,15 @@ def note_failure(question: Message) -> str | None:
     return None
 
 
-def save_contact(chat: Chat, session_id: str, text: str) -> str:
+def save_contact(chat: Chat, session_id: str, text: str, *, after_commit: bool = False) -> str:
     request = open_request(chat, session_id)
     if request:
         request.contact = text
         request.save(update_fields=["contact", "updated"])
-        _queue_alert(request)
+        if after_commit:
+            transaction.on_commit(lambda: _queue_alert(request))
+        else:
+            _queue_alert(request)
     return PERSON_CONTACT_SAVED
 
 
