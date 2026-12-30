@@ -6,6 +6,7 @@ import pytest
 from django.utils.timezone import now
 from langchain_core.messages import AIMessage, HumanMessage
 
+from adey_apps.rag.constants import RAG_REFUSAL
 from adey_apps.rag.models import PersonRequest
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import open_request
@@ -33,6 +34,11 @@ def clock(chat):
     return [ClockNow(chat=chat, session_id="s", config=None)]
 
 
+def test_conversation_is_offered_without_any_tools(chat, jev):
+    jev("conversation")
+    assert route(chat, "hi", [], []) == Route("conversation", "chosen:conversation")
+
+
 def criteria(client_cls):
     return set(client_cls.return_value.system_one.call_args.kwargs["questions"]["route"].criteria)
 
@@ -45,7 +51,7 @@ def waiting(chat, minutes_ago=0, session_id="s"):
 def test_a_person_can_be_asked_for_without_any_tools(chat, jev):
     client_cls = jev("human_request")
     assert route(chat, "a human please", [], []) == Route("human_request", "chosen:human_request")
-    assert criteria(client_cls) == {"knowledge", "human_request", "angry"}
+    assert criteria(client_cls) == {"knowledge", "conversation", "human_request", "angry"}
 
 
 @pytest.mark.parametrize("choice", ["human_request", "contact_details"])
@@ -68,13 +74,13 @@ def test_angry_needs_confidence(chat, jev):
 def test_choices_while_waiting(chat, jev, minutes_ago, offered):
     client_cls = jev("knowledge")
     route(chat, "hi", [], [], waiting(chat, minutes_ago))
-    assert criteria(client_cls) == {"knowledge"} | offered
+    assert criteria(client_cls) == {"knowledge", "conversation"} | offered
 
 
 @pytest.fixture
 def no_ai(mocker):
     mocker.patch("adey_apps.rag.person_request.send_person_alert")
-    return [mocker.patch(f"adey_apps.rag.router.{name}") for name in ("RagPass", "ToolPass")]
+    return [mocker.patch(f"adey_apps.rag.router.{name}") for name in ("RagPass", "ToolPass", "ConversationPass")]
 
 
 @pytest.mark.parametrize("choice", ["human_request", "angry"])
@@ -83,6 +89,7 @@ def test_router_asks_for_a_person_instead_of_answering(chat, jev, no_ai, choice)
     result = RouterPass(chat).run("a human please", "s", [])
     assert "Nobody from the team is available right now." in result.answer
     assert open_request(chat, "s").reason == choice
+    assert result.route == choice
     assert not any(ai.called for ai in no_ai)
 
 
@@ -106,9 +113,10 @@ def test_tool_choice_routes_to_tools(chat, jev, clock):
     client_cls = jev("clock.now", 0.9)
     assert route(chat, "what day is it?", [], clock) == Route("tools", "chosen:clock.now")
     question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
-    assert set(question.criteria) == {"knowledge", "clock.now", "human_request", "angry"}
+    assert set(question.criteria) == {"knowledge", "conversation", "clock.now", "human_request", "angry"}
     assert question.criteria["clock.now"] == ClockNow.description
     assert chat.business_name in question.criteria["knowledge"]
+    assert chat.business_name in question.criteria["conversation"]
 
 
 def test_knowledge_choice_routes_to_knowledge(chat, jev, clock):
@@ -119,6 +127,18 @@ def test_knowledge_choice_routes_to_knowledge(chat, jev, clock):
 def test_low_confidence_tool_falls_back(chat, jev, clock):
     jev("clock.now", 0.4)
     assert route(chat, "hmm", [], clock) == Route("knowledge", "low_confidence:clock.now:0.40")
+
+
+def test_low_confidence_conversation_falls_back(chat, jev, clock):
+    jev("conversation", 0.4)
+    assert route(chat, "ok", [], clock) == Route("knowledge", "low_confidence:conversation:0.40")
+
+
+def test_instructions_prefer_the_question_over_feelings(chat, jev, clock):
+    client_cls = jev("knowledge")
+    route(chat, "this is ridiculous, what's your return policy??", [], clock)
+    question = client_cls.return_value.system_one.call_args.kwargs["questions"]["route"]
+    assert "choose by the question" in question.instructions
 
 
 def test_jev_error_falls_back(chat, jev, clock):
@@ -138,7 +158,7 @@ def test_router_sends_knowledge_to_rag(chat, mocker):
     rag = mocker.patch("adey_apps.rag.router.RagPass")
     tool = mocker.patch("adey_apps.rag.router.ToolPass")
     rag.return_value.run.return_value = PassResult("from rag")
-    assert RouterPass(chat).run("refund policy?", "s", []) == PassResult("from rag")
+    assert RouterPass(chat).run("refund policy?", "s", []) == PassResult("from rag", route="knowledge")
     rag.assert_called_once_with(chat)
     rag.return_value.run.assert_called_once_with("refund policy?", "s", [])
     tool.assert_not_called()
@@ -150,7 +170,7 @@ def test_router_sends_tools_to_tool_pass_with_same_instances(chat, mocker):
     route = mocker.patch("adey_apps.rag.router.route", return_value=Route("tools", "chosen:clock.now"))
     tool = mocker.patch("adey_apps.rag.router.ToolPass")
     tool.return_value.run.return_value = PassResult("It's Saturday.")
-    assert RouterPass(chat).run("what day is it?", "s", []) == PassResult("It's Saturday.")
+    assert RouterPass(chat).run("what day is it?", "s", []) == PassResult("It's Saturday.", route="tools")
     assert route.call_args.args[3] is skills
     tool.assert_called_once_with(chat, skills)
 
@@ -161,3 +181,34 @@ def test_router_logs_route_and_reason(chat, mocker, caplog):
     with caplog.at_level(logging.INFO, logger="adey_apps.rag.router"):
         RouterPass(chat).run("q", "s", [])
     assert "route=knowledge reason=router_error" in caplog.text
+
+
+def test_router_sends_conversation_to_conversation_pass(chat, mocker):
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("conversation", "chosen:conversation"))
+    rag = mocker.patch("adey_apps.rag.router.RagPass")
+    conversation = mocker.patch("adey_apps.rag.router.ConversationPass")
+    conversation.return_value.run.return_value = PassResult("Hi there!")
+    assert RouterPass(chat).run("hello", "s", []) == PassResult("Hi there!", route="conversation")
+    conversation.assert_called_once_with(chat)
+    rag.assert_not_called()
+
+
+def test_rag_refusal_is_reworded(chat, mocker):
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("knowledge", "chosen:knowledge"))
+    refusal = PassResult(RAG_REFUSAL.format(company_name=chat.business_name), refused=True)
+    mocker.patch("adey_apps.rag.router.RagPass").return_value.run.return_value = refusal
+    conversation = mocker.patch("adey_apps.rag.router.ConversationPass")
+    conversation.return_value.run.return_value = PassResult("Sorry, I don't have that.", refused=True)
+    result = RouterPass(chat).run("do you sell cars?", "s", [])
+    assert result == PassResult("Sorry, I don't have that.", refused=True, route="knowledge")
+    conversation.assert_called_once_with(chat, unanswered=True)
+    conversation.return_value.run.assert_called_once_with("do you sell cars?", "s", [])
+
+
+def test_rag_answer_is_not_reworded(chat, mocker):
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("knowledge", "chosen:knowledge"))
+    sources = [{"title": "FAQ", "page": None}]
+    mocker.patch("adey_apps.rag.router.RagPass").return_value.run.return_value = PassResult("3 days.", sources)
+    conversation = mocker.patch("adey_apps.rag.router.ConversationPass")
+    assert RouterPass(chat).run("shipping?", "s", []) == PassResult("3 days.", sources, route="knowledge")
+    conversation.assert_not_called()

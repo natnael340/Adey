@@ -20,6 +20,7 @@ class PassResult:
     answer: str
     sources: list[Source] = field(default_factory=list)
     refused: bool = False
+    route: str = ""
 
 
 def recent_history(
