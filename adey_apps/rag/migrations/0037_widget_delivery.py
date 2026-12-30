@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('rag', '0035_chat_widget_language_and_position'),
+        ('rag', '0036_personrequest_limit_reached'),
     ]
 
     operations = [

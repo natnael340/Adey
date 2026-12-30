@@ -348,3 +348,19 @@ test("reopening shows the whole answer immediately", async () => {
   await ui.findByRole("textbox");
   expect(ui.getByText(message)).toBeTruthy();
 });
+
+test("team delivery completes the turn and deduplicates a missed notice", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  await type(input, "hours?");
+  const { client_id } = socket().sent.find(f => f.type === "message");
+  const notice = { id: 3, sender: "SYSTEM", message: "The team will get back to you." };
+  socket().push({ type: "snapshot", messages: [notice] });
+  socket().push({ type: "done", id: 2, client_id });
+  socket().push({ type: "message", ...notice });
+  await ui.findByText("Sent");
+  expect(ui.getAllByText(notice.message)).toHaveLength(1);
+  expect(ui.queryByText("Typing…")).toBeNull();
+  expect(ui.queryByText("Retry")).toBeNull();
+  expect(sessionStorage.length).toBe(0);
+});

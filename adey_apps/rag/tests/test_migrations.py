@@ -8,7 +8,7 @@ from django.db import connection, migrations
 def test_previous_backend_can_insert_chats_and_messages(user):
     with connection.cursor() as cursor:
         # pytest uses --no-migrations, so apply the database defaults to its model-built schema.
-        for name in ("0034_message_unanswered", "0035_chat_widget_language_and_position", "0036_widget_delivery"):
+        for name in ("0034_message_unanswered", "0035_chat_widget_language_and_position", "0037_widget_delivery"):
             migration = import_module(f"adey_apps.rag.migrations.{name}").Migration
             for operation in migration.operations:
                 if isinstance(operation, migrations.RunSQL):

@@ -18,7 +18,8 @@ from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
 from adey_apps.rag.person_request import note_failure, owner_group
 from adey_apps.rag.serializers import SessionMessageSerializer
-from adey_apps.adey_commons.permissions import has_chat_request_permission, origin_allowed
+from adey_apps.adey_commons.permissions import origin_allowed
+from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import key_value_to_dict, visitor_session_id
 from adey_apps.users.models import User
 import logging
@@ -121,22 +122,13 @@ class ChatConsumer(JsonWebsocketConsumer):
             if not storable_text(content.get("message")):
                 self.send_json({"type": "error", "message": "Invalid message text.", "client_id": client_id})
                 return
-            handed_off = is_handed_off(self.chat, self.session_id)
+            question, should_answer = receive_question(
+                self.chat, self.session_id, content["message"], client_id=client_id
+            )
             if client_id:
-                question, frame = delivery.claim(
-                    self.chat, self.session_id, client_id, content["message"], handed_off, has_chat_request_permission
-                )
-                self.send_json(frame)
-                if question is None:
-                    return
-            else:
-                if not handed_off and not has_chat_request_permission(self.chat.user):
-                    self.send_json({"type": "error", "message": "Request quota limit reached!"})
-                    self.close()
-                    return
-                question = save_message(self.chat, self.session_id, content["message"], MessageTypeChoices.HUMAN)
-                if handed_off:
-                    return
+                self.send_json(delivery.receipt(question, content["message"], should_answer))
+            if not should_answer:
+                return
             try:
                 result = answer(self.chat, self.session_id, content["message"], before_id=question.id)
             except Exception as e:

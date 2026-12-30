@@ -1,16 +1,19 @@
 import pytest
+from asgiref.sync import async_to_sync
 from channels.exceptions import DenyConnection
 from channels.layers import InMemoryChannelLayer
 
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.tests.live import customer_socket
 from adey_apps.rag.person_request import open_request
 
 
 @pytest.fixture
-def consumer(settings, chat, mocker):
+def consumer(settings, chat, mocker, subscribe_owner):
     settings.FRONTEND_URLS = ["http://localhost:3000"]
     consumer = ChatConsumer()
     consumer.scope = {
@@ -24,7 +27,7 @@ def consumer(settings, chat, mocker):
     consumer.channel_name = "test-channel"
     mocker.patch.object(consumer, "accept")
     mocker.patch.object(consumer, "send_json")
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    subscribe_owner(chat)
     return consumer
 
 
@@ -54,17 +57,36 @@ def test_consumer_answers_message_and_sends_sources(consumer, chat, mocker):
     assert Message.objects.filter(chat=chat, session_id="session-1", message="answer").count() == 1
 
 
-@pytest.mark.django_db
-def test_consumer_does_not_answer_when_quota_is_exceeded(consumer, mocker):
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+@pytest.mark.django_db(transaction=True)
+def test_limit_passes_question_and_follow_up_to_team(chat, mocker, settings, subscribe_owner, alert):
+    settings.FRONTEND_URLS = ["http://localhost:3000"]
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    subscribe_owner(chat, 0)
     answer = mocker.patch("adey_apps.rag.consumers.answer")
-    mocker.patch.object(consumer, "close")
-    consumer.connect()
+    HumanHandOff.objects.create(bot=chat, session_id="a", is_handoff=False)
 
-    consumer.receive_json({"type": "message", "message": "hi"})
+    async def scenario():
+        async with customer_socket(chat, "a") as customer:
+            await customer.receive_json_from()  # greeting
+            await customer.send_json_to({"type": "message", "message": "hi"})
+            frame = await customer.receive_json_from()
+            assert frame == {
+                "type": "message", "message_type": "AI", "sender": "SYSTEM",
+                "message": PERSON_AWAY,
+            }
+            await customer.send_json_to({"type": "message", "message": "more"})
+            assert await customer.receive_nothing()
+            await customer.send_json_to({"type": "message", "message": "sam@example.com"})
+            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED
 
-    consumer.close.assert_called_once()
+    async_to_sync(scenario)()
     answer.assert_not_called()
+    assert not HumanHandOff.objects.get(bot=chat, session_id="a").is_handoff
+    assert alert.delay.call_count == 2
+    assert open_request(chat, "a").contact == "sam@example.com"
+    messages = Message.objects.filter(chat=chat, session_id="a").order_by("id")
+    assert list(messages.filter(message_type="HUMAN").values_list("message", flat=True)) == ["hi", "more", "sam@example.com"]
+    assert messages.filter(message_type="SYSTEM").count() == 2
 
 
 @pytest.mark.django_db
@@ -223,13 +245,15 @@ TURN = {"type": "message", "client_id": "turn-1", "message": "hours?"}
 
 
 @pytest.mark.django_db
-def test_retry_replays_checked_reply_even_after_quota(consumer, mocker):
+def test_retry_replays_checked_reply_even_after_quota(consumer, chat, mocker):
     sources = [{"title": "Hours", "page": 1}]
     answer = mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("nine", sources))
     consumer.connect()
     consumer.receive_json(TURN)
     reply = consumer.send_json.call_args.args[0]
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+    plan = chat.user.subscription.plan
+    plan.max_request_per_month = 0
+    plan.save()
     mocker.patch.object(consumer, "close")
     consumer.receive_json(TURN)
     assert consumer.send_json.call_args.args[0] == reply
@@ -262,7 +286,7 @@ def test_handoff_ack_survives_handback(consumer, chat, mocker):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_slow_reply_during_reconnect_and_missed_team_message(chat, settings, mocker):
+def test_slow_reply_during_reconnect_and_missed_team_message(chat, settings, mocker, subscribe_owner):
     import asyncio
     from threading import Event
 
@@ -272,7 +296,7 @@ def test_slow_reply_during_reconnect_and_missed_team_message(chat, settings, moc
     from adey_apps.rag.tests.live import call, customer_socket
 
     settings.FRONTEND_URLS = ["http://localhost:3000"]
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    subscribe_owner(chat)
     release = Event()
 
     def slow(*args, **kwargs):
@@ -354,16 +378,26 @@ def test_second_failed_attempt_offers_a_person_once(consumer, chat, alert, mocke
 
 
 @pytest.mark.django_db
-def test_retry_checks_quota_before_calling_model(consumer, mocker):
+def test_failed_retry_over_limit_goes_to_team_once(consumer, chat, mocker, alert):
+    warning = mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     answer = mocker.patch("adey_apps.rag.consumers.answer", side_effect=RuntimeError)
     consumer.connect()
     consumer.receive_json(TURN)
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=False)
+    plan = chat.user.subscription.plan
+    plan.max_request_per_month = 0
+    plan.save()
     consumer.receive_json(TURN)
     answer.assert_called_once()
     frame = consumer.send_json.call_args.args[0]
     assert frame["client_id"] == TURN["client_id"]
-    assert "quota" in frame["message"]
+    assert frame["type"] == "done"
+    consumer.receive_json(TURN)
+    assert consumer.send_json.call_args.args[0] == frame
+    assert Message.objects.filter(message_type="HUMAN").count() == 1
+    assert Message.objects.get(message_type="SYSTEM").message == PERSON_AWAY
+    assert open_request(chat, "session-1").reason == "limit_reached"
+    alert.delay.assert_called_once()
+    warning.assert_called_once()
 
 
 @pytest.mark.django_db
@@ -377,3 +411,55 @@ def test_unstorable_text_does_not_block_next_turn(consumer, mocker, text):
     consumer.receive_json({**TURN, "client_id": "next"})
     answer.assert_called_once()
     assert consumer.send_json.call_args.args[0]["message"] == "nine"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_limit_resend_and_reconnect_deliver_each_notice_once(chat, settings, subscribe_owner, alert, mocker):
+    settings.FRONTEND_URLS = ["http://localhost:3000"]
+    subscribe_owner(chat, 0)
+    warning = mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    answer = mocker.patch("adey_apps.rag.consumers.answer")
+    contact = {**TURN, "client_id": "contact", "message": "sam@example.com"}
+
+    async def scenario():
+        async with customer_socket(chat, "a") as first:
+            await first.receive_json_from()
+            await first.send_json_to(TURN)
+            done = await first.receive_json_from()
+            assert done["type"] == "done" and done["client_id"] == TURN["client_id"]
+        async with customer_socket(chat, "a") as second:
+            await second.send_json_to({"type": "sync", "after": done["id"]})
+            rows = (await second.receive_json_from())["messages"]
+            assert [(r["sender"], r["message"]) for r in rows] == [("SYSTEM", PERSON_AWAY)]
+            await second.send_json_to(TURN)
+            assert await second.receive_json_from() == done
+            await second.send_json_to(contact)
+            saved = await second.receive_json_from()
+            assert saved["type"] == "done" and saved["client_id"] == "contact"
+            assert (await second.receive_json_from())["message"] == PERSON_CONTACT_SAVED
+            await second.send_json_to(contact)
+            assert await second.receive_json_from() == saved
+            assert await second.receive_nothing()
+
+    async_to_sync(scenario)()
+    answer.assert_not_called()
+    assert Message.objects.filter(message_type="HUMAN").count() == 2
+    assert Message.objects.filter(message_type="SYSTEM").count() == 2
+    assert open_request(chat, "a").contact == "sam@example.com"
+    assert alert.delay.call_count == 2
+    warning.assert_called_once_with(chat.user.email, 1, 0)
+
+
+@pytest.mark.django_db
+def test_retry_at_last_allowed_question_does_not_consume_another(consumer, chat, mocker):
+    plan = chat.user.subscription.plan
+    plan.max_request_per_month = 1
+    plan.save()
+    warning = mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=[RuntimeError, PassResult("nine")])
+    consumer.connect()
+    consumer.receive_json(TURN)
+    consumer.receive_json(TURN)
+    assert consumer.send_json.call_args.args[0]["message"] == "nine"
+    warning.assert_called_once_with(chat.user.email, 1, 1)
+    assert Message.objects.filter(message_type="HUMAN").count() == 1
