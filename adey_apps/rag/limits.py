@@ -67,13 +67,15 @@ def contact_key(text: str) -> str:
     email = EMAIL.search(text)
     if email:
         return email.group().casefold()
-    if REFERENCE.search(text):
-        return ""
-    phone = PHONE.search(text)
-    if not phone or re.search(r"\d{4}-\d{2}-\d{2}", phone.group()):
-        return ""
-    digits = re.sub(r"\D", "", phone.group())
-    return digits if 9 <= len(digits) <= 12 else ""
+    is_reference = REFERENCE.search(text)
+    for match in PHONE.finditer(text):
+        digits = re.sub(r"\D", "", match.group())
+        if match.group().startswith(("+", "00")):
+            if 7 <= len(digits.removeprefix("00")) <= 15:
+                return digits.removeprefix("00")
+        elif not is_reference and 9 <= len(digits) <= 12 and not re.search(r"\d{4}-\d{2}-\d{2}", match.group()):
+            return digits
+    return ""
 
 
 def _pass_to_team(question: Message) -> Message:

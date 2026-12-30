@@ -223,6 +223,19 @@ def test_numbers_that_are_not_contacts(text):
     assert not contact_key(text)
 
 
+@pytest.mark.parametrize("text,key", [
+    ("Call me after 5 on 0911223344", "0911223344"),
+    ("I have 2 questions, my number is 0911223344", "0911223344"),
+    ("Room 12, +251 911 223344", "251911223344"),
+    ("+49 1512 34567890", "49151234567890"),
+    ("0044 7700 900123", "447700900123"),
+    ("00251911223344", "251911223344"),
+    ("About my order: +251 911 223344", "251911223344"),
+])
+def test_phone_numbers_in_ordinary_messages(text, key):
+    assert contact_key(text) == key
+
+
 @pytest.mark.django_db(transaction=True)
 def test_over_limit_contact_correction(chat, subscribe_owner, settings, mailoutbox, mocker):
     settings.CELERY_TASK_ALWAYS_EAGER = True
