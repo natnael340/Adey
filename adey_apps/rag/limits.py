@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
+from adey_apps.rag.delivery import reclaim
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
 from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest, PersonRequestReason
 from adey_apps.rag.person_request import request_person, save_contact
@@ -14,7 +15,9 @@ from adey_apps.users.tasks import send_usage_warning
 logger = logging.getLogger(__name__)
 
 
-def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOUS) -> tuple[Message, bool]:
+def receive_question(
+    chat, session_id: str, text: str, username=Message.ANONYMOUS, *, client_id=None
+) -> tuple[Message, bool]:
     """Return the saved message and whether the assistant should answer."""
     with transaction.atomic():
         # Serialize requests across the owner's bots, without locking the shared plan.
@@ -23,10 +26,18 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
             .select_related("plan", "user")
             .filter(user_id=chat.user_id).first()
         )
-        question = Message.objects.create(
-            chat=chat, session_id=session_id, message=text, message_type=MessageTypeChoices.HUMAN, username=username
-        )
-        month_start = timezone.localtime(question.created).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        visitor = {"chat": chat, "session_id": session_id, "message_type": MessageTypeChoices.HUMAN}
+        if client_id:
+            question, created = Message.objects.select_for_update().get_or_create(
+                **visitor, client_id=client_id, defaults={"message": text, "username": username, "delivery": "processing"}
+            )
+            if not created and not reclaim(question, text):
+                return question, False
+        else:
+            question = Message.objects.create(**visitor, message=text, username=username)
+            created = True
+
+        month_start = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         used = Message.objects.filter(
             chat__user_id=chat.user_id, message_type=MessageTypeChoices.HUMAN, created__gte=month_start
         ).count()
@@ -43,18 +54,24 @@ def receive_question(chat, session_id: str, text: str, username=Message.ANONYMOU
             setattr(subscription, warning_field, warning_key)
             subscription.save(update_fields=[warning_field])
 
-    push_message(question)
+    if created:
+        push_message(question)
     if notify:
         try:
             send_usage_warning.delay(subscription.user.email, used, limit)
         except Exception:
             logger.exception("Could not queue monthly usage warning for owner %s", chat.user_id)
 
-    if is_handed_off(chat, session_id):
-        return question, False
-    if used > limit:
-        return _pass_to_team(question), False
-    return question, True
+    if not is_handed_off(chat, session_id):
+        if used <= limit:
+            return question, True
+        notice = _pass_to_team(question)
+        if not client_id:
+            return notice, False
+    if client_id:
+        question.delivery = "done"
+        question.save(update_fields=["delivery"])
+    return question, False
 
 
 EMAIL = re.compile(r"[\w.+-]{1,64}@[\w.-]{1,253}\.\w+")

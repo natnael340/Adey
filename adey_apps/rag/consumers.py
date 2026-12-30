@@ -1,4 +1,5 @@
 import asyncio
+import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl
 
@@ -11,6 +12,7 @@ from django.conf import settings
 from django.utils.timezone import now
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from adey_apps.rag import delivery
 from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
@@ -37,6 +39,10 @@ CONVERSATION_STAGE =  {
     "MESSAGE": 2,
 }
 
+def storable_text(value):
+    return isinstance(value, str) and not re.search(r"[\x00\ud800-\udfff]", value)
+
+
 class ChatConsumer(JsonWebsocketConsumer):
     # Channels runs every sync consumer on one shared thread, so one customer's AI answer would hold up all the others.
     dispatch = database_sync_to_async(
@@ -55,8 +61,10 @@ class ChatConsumer(JsonWebsocketConsumer):
         
         self.chat_id = self.scope["url_route"]["kwargs"]["chat_id"]
         cookie = headers.get(b"cookie", None)
+        query = dict(parse_qsl(self.scope.get("query_string", b"").decode()))
+        self.resume = query.get("resume") == "1"
         self.session_id = visitor_session_id(
-            dict(parse_qsl(self.scope.get("query_string", b"").decode())),
+            query,
             key_value_to_dict(cookie.decode("utf-8")) if cookie else {},
         )
         if not self.session_id:
@@ -96,11 +104,29 @@ class ChatConsumer(JsonWebsocketConsumer):
             async_to_sync(channel_call)("group_discard", self.group, self.channel_name)
 
     def conversation_message(self, event):
-        self.send_json(event["frame"])
+        frame = event["frame"].copy()
+        if not self.resume:
+            frame.pop("id", None)
+        self.send_json(frame)
 
     def receive_json(self, content, **kwargs):  
-        if content["type"] == "message":
-            question, should_answer = receive_question(self.chat, self.session_id, content["message"])
+        if content["type"] == "sync":
+            after = content.get("after", 0)
+            if isinstance(after, int) and 0 <= after < 2**63:
+                self.send_json(delivery.snapshot(self.chat, self.session_id, after))
+        elif content["type"] == "message":
+            client_id = content.get("client_id")
+            if "client_id" in content and (not storable_text(client_id) or not 1 <= len(client_id) <= 64):
+                self.send_json({"type": "error", "message": "Invalid message ID."})
+                return
+            if not storable_text(content.get("message")):
+                self.send_json({"type": "error", "message": "Invalid message text.", "client_id": client_id})
+                return
+            question, should_answer = receive_question(
+                self.chat, self.session_id, content["message"], client_id=client_id
+            )
+            if client_id:
+                self.send_json(delivery.receipt(question, content["message"], should_answer))
             if not should_answer:
                 return
             try:
@@ -109,18 +135,25 @@ class ChatConsumer(JsonWebsocketConsumer):
                 logger.error(e.__str__())
                 result = None
             if is_handed_off(self.chat, self.session_id):
+                if question.client_id:
+                    self.send_json(delivery.finish(question, handed_off=True))
                 return
             if result is None or result.refused:
                 person_reply = note_failure(question)
                 if person_reply:
                     result = PassResult(person_reply)
+            elif question.unanswered:
+                Message.objects.filter(pk=question.pk, updated=question.updated).update(unanswered=False)
+            if question.client_id:
+                self.send_json(delivery.finish(question, result))
+                return
             if result is None:
                 self.send_json({
                     "type": "error",
                     "message": "Server error!",
                 })
                 return
-            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI)
+            save_message(self.chat, self.session_id, result.answer, MessageTypeChoices.AI, sources=result.sources)
 
             self.send_json({
                 "type": "message",

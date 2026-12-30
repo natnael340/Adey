@@ -15,4 +15,8 @@ class Migration(migrations.Migration):
             name='unanswered',
             field=models.BooleanField(default=False),
         ),
+        migrations.RunSQL(
+            "ALTER TABLE rag_message ALTER COLUMN unanswered SET DEFAULT false",
+            reverse_sql="ALTER TABLE rag_message ALTER COLUMN unanswered DROP DEFAULT",
+        ),
     ]

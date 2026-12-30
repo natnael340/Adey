@@ -30,8 +30,8 @@ def agent_group(chat: Chat, session_id: str) -> str:
     return conversation_group(chat, session_id) + ".agent"
 
 
-def save_message(chat: Chat, session_id: str, text: str, message_type: str) -> Message:
-    message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type)
+def save_message(chat: Chat, session_id: str, text: str, message_type: str, **extra) -> Message:
+    message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type, **extra)
     push_message(message)
     return message
 
@@ -62,6 +62,7 @@ def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) 
         # released widgets only know AI and HUMAN; `sender` carries the real type
         "message_type": MessageTypeChoices.AI.value,
         "sender": str(message_type),
+        "id": message.id,
         "message": text,
     })
     return message

@@ -57,7 +57,8 @@ def note_failure(question: Message) -> str | None:
     previous = Message.objects.filter(
         chat=chat, session_id=session_id, message_type=MessageTypeChoices.HUMAN, id__lt=question.pk
     ).order_by("-id").first()
-    if previous and previous.unanswered and not recently_alerted(open_request(chat, session_id)):
+    repeated = question.unanswered or (previous and previous.unanswered)
+    if repeated and not recently_alerted(open_request(chat, session_id)):
         return request_person(chat, session_id, PersonRequestReason.REPEATED_FAILURE)
     return None
 

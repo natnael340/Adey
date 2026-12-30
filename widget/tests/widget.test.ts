@@ -70,6 +70,7 @@ beforeEach(() => {
   document.head.innerHTML = `<meta name="adey_chat_id" content="bot-1">`;
   document.body.innerHTML = "<main>shop</main>";
   localStorage.clear();
+  sessionStorage.clear();
   FakeSocket.all = [];
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -83,14 +84,14 @@ test("greets a new visitor at once and only connects when the chat is opened", a
 
   fireEvent.click(ui.getByRole("button", { name: "Open chat" }));
   await ui.findByText("Welcome!");
-  expect(socket().url.href).toBe(`wss://api.getadey.com/rag/bot-1/messages/?session_id=${SESSION}`);
+  expect(socket().url.href).toBe(`wss://api.getadey.com/rag/bot-1/messages/?session_id=${SESSION}&resume=1`);
 
   socket().accept();
   socket().push({ message_type: "AI", message: "Welcome!" });
   await ui.findByText("Connected");
   expect(ui.getAllByText("Welcome!")).toHaveLength(1);
   // or it would count as unread on the next visit
-  expect(socket().sent).toEqual([{ type: "instruction", action: "message_seen" }]);
+  expect(socket().sent).toContainEqual({ type: "instruction", action: "message_seen" });
 });
 
 test("keeps the session id for the next visit", async () => {
@@ -116,7 +117,7 @@ test("delivers a message typed before the socket is ready, once", async () => {
   await type(input, "hi");
   expect(socket().sent).toEqual([]);
   socket().accept();
-  expect(socket().sent).toEqual([{ type: "message", message: "hi" }]);
+  expect(socket().sent).toContainEqual({ type: "message", message: "hi", client_id: expect.any(String) });
 
   socket().push({ type: "message", message: "hello" });
   await ui.findByText("hello");
@@ -127,7 +128,7 @@ test("asks for a person and shows the wait, takeover and team reply", async () =
   socket().accept();
   const request = "ሰው ማናገር እፈልጋለሁ";
   await type(input, request);
-  expect(socket().sent).toContainEqual({ type: "message", message: request });
+  expect(socket().sent).toContainEqual({ type: "message", message: request, client_id: expect.any(String) });
 
   const message = "I've let the team know, and someone will join this chat as soon as they can.";
   socket().push({ type: "message", message_type: "AI", message });
@@ -151,7 +152,7 @@ test.each(["sam@example.com", "call me on 0911 223344 after 5"])(
     expect(ui.getByRole("status").textContent).toBe("Connected");
 
     await type(input, contact);
-    expect(socket().sent).toContainEqual({ type: "message", message: contact });
+    expect(socket().sent).toContainEqual({ type: "message", message: contact, client_id: expect.any(String) });
     const confirmation = "Thank you. I've passed your contact details to the team, and they'll get back to you.";
     socket().push({ type: "message", message_type: "AI", message: confirmation });
     await ui.findByText(confirmation);
@@ -167,7 +168,7 @@ test("reopens a socket that was closed while idle", async () => {
   await type(input, "still there?");
   expect(FakeSocket.all).toHaveLength(2);
   socket().accept();
-  expect(socket().sent).toEqual([{ type: "message", message: "still there?" }]);
+  expect(socket().sent).toContainEqual({ type: "message", message: "still there?", client_id: expect.any(String) });
 });
 
 test("counts replies that arrive while closed and marks them seen when opened", async () => {
@@ -178,7 +179,7 @@ test("counts replies that arrive while closed and marks them seen when opened", 
 
   fireEvent.click(await ui.findByRole("button", { name: "Open chat. Unread: 1" }));
   await ui.findByText("A team member here");
-  await waitFor(() => expect(socket().sent).toEqual([{ type: "instruction", action: "message_seen" }]));
+  await waitFor(() => expect(socket().sent).toContainEqual({ type: "instruction", action: "message_seen" }));
 });
 
 test("keeps the composer focused when a server error appears and clears", async () => {
@@ -220,7 +221,7 @@ test("does not send blank text or a half-composed word, and hides typing from th
   fireEvent.keyDown(input, { key: "Enter" });
   fireEvent.input(input, { target: { value: "ሰላ" } });
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
-  expect(socket().sent).toEqual([]);
+  expect(socket().sent).toEqual([{ type: "sync", after: 0 }]);
   expect(shortcut).not.toHaveBeenCalled();
 });
 
@@ -242,4 +243,124 @@ test("loads once, and leaves the page alone when it cannot start", async () => {
   vi.resetModules();
   await import("../src/main");
   expect(log).toHaveBeenLastCalledWith(expect.stringContaining("adey_chat_id"));
+});
+
+test("retries the same turn after a drop and merges missed and live messages once", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  await type(input, "hours?");
+  const turn = socket().sent.find(f => f.type === "message");
+  expect(turn.client_id).toBeTruthy();
+  socket().push({ type: "ack", client_id: turn.client_id, id: 2 });
+  await ui.findByText("Sent");
+  await ui.findByText("Typing…");
+  socket().drop();
+  expect(FakeSocket.all).toHaveLength(1);
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(2), { timeout: 2000 });
+  socket().accept();
+  expect(socket().sent[0].type).toBe("sync");
+  expect(socket().sent).toContainEqual(turn);
+  const team = { id: 4, sender: "AGENT", message: "Sam here" };
+  const reply = { id: 3, client_id: turn.client_id, sender: "AI", message: "nine" };
+  socket().push({ type: "snapshot", messages: [reply, team] });
+  socket().push({ type: "message", ...team });
+  socket().push({ type: "message", ...reply });
+  await ui.findByText("Sam here");
+  expect(ui.getAllByText("nine")).toHaveLength(1);
+  expect(ui.queryByText("Typing…")).toBeNull();
+  expect(host()!.shadowRoot!.activeElement).toBe(input);
+});
+
+test("retries a failed turn in place", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  await type(input, "hours?");
+  const turn = socket().sent.find(f => f.type === "message");
+  socket().push({ type: "error", client_id: turn.client_id, message: "Server error!" });
+  fireEvent.click(await ui.findByRole("button", { name: /Retry/ }));
+  expect(socket().sent.at(-1)).toEqual(turn);
+  expect(socket().sent.filter(f => f.type === "message")).toHaveLength(2);
+  expect(host()!.shadowRoot!.activeElement).toBe(input);
+});
+
+test("restores unsent text after reload and replaces the local greeting and question", async () => {
+  const { input } = await openChat();
+  await type(input, "hours?");
+  document.body.innerHTML = "";
+  const { ui } = await openChat();
+  socket().accept();
+  const turn = socket().sent.find(f => f.type === "message");
+  expect(turn.message).toBe("hours?");
+  socket().push({ type: "snapshot", messages: [
+    { id: 1, sender: "AI", message: "Welcome!" },
+    { id: 2, sender: "HUMAN", ...turn },
+  ] });
+  socket().push({ type: "done", id: 2, client_id: turn.client_id });
+  await ui.findByText("Sent");
+  expect(ui.getAllByText("Welcome!")).toHaveLength(1);
+  expect(ui.getAllByText("hours?")).toHaveLength(1);
+});
+
+test("a snapshot completes delivery even if the acknowledgement was lost", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  await type(input, "hours?");
+  const { client_id } = socket().sent.find(f => f.type === "message");
+  socket().push({ type: "snapshot", messages: [
+    { id: 1, sender: "AI", message: "Welcome!" },
+    { id: 2, sender: "HUMAN", message: "hours?", client_id },
+    { id: 3, sender: "AI", message: "nine", client_id },
+  ] });
+  await ui.findByText("nine");
+  expect(ui.queryByText("Sending…")).toBeNull();
+  expect(ui.getByText("Sent")).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+test("reconnect backs off and ignores stale sockets", async () => {
+  const { ui } = await openChat();
+  vi.useFakeTimers();
+  try {
+    const first = socket();
+    first.drop();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.all).toHaveLength(2);
+    socket().drop();
+    vi.advanceTimersByTime(999);
+    expect(FakeSocket.all).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.all).toHaveLength(3);
+    first.push({ type: "message", message: "Old" });
+    expect(ui.queryByText("Old")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("reopening shows the whole answer immediately", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  const message = "A complete answer that should only be revealed once.";
+  socket().push({ type: "message", id: 2, sender: "AI", message });
+  await ui.findByText(message);
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.click(await ui.findByRole("button", { name: "Open chat" }));
+  await ui.findByRole("textbox");
+  expect(ui.getByText(message)).toBeTruthy();
+});
+
+test("team delivery completes the turn and deduplicates a missed notice", async () => {
+  const { ui, input } = await openChat();
+  socket().accept();
+  await type(input, "hours?");
+  const { client_id } = socket().sent.find(f => f.type === "message");
+  const notice = { id: 3, sender: "SYSTEM", message: "The team will get back to you." };
+  socket().push({ type: "snapshot", messages: [notice] });
+  socket().push({ type: "done", id: 2, client_id });
+  socket().push({ type: "message", ...notice });
+  await ui.findByText("Sent");
+  expect(ui.getAllByText(notice.message)).toHaveLength(1);
+  expect(ui.queryByText("Typing…")).toBeNull();
+  expect(ui.queryByText("Retry")).toBeNull();
+  expect(sessionStorage.length).toBe(0);
 });
