@@ -12,14 +12,13 @@ export default function EmbedInstruction({ identifier }: { identifier: string })
       </p>
       <p>
         <strong>2. Open your website editor.</strong> Look for Custom Code in site settings.
-        If someone manages your website, send them these instructions and all three pieces of code.
+        If someone manages your website, send them these instructions and both pieces of code.
       </p>
       <p>
-        <strong>3. Copy both lines below</strong> into the Header (also called Head or
+        <strong>3. Copy the line below</strong> into the Header (also called Head or
         <code> &lt;head&gt;</code>) on every page where you want chat.
       </p>
       <Code code={`<meta name="adey_chat_id" content="${identifier}" />`} />
-      <Code code={`<link rel="stylesheet" crossorigin href="https://s3.us-east-2.amazonaws.com/app.adeychatbot/static/chatbots/index.css" />`} />
       <p>
         <strong>4. Copy this last line</strong> into the Footer, just before
         <code> &lt;/body&gt;</code>.
@@ -30,7 +29,7 @@ export default function EmbedInstruction({ identifier }: { identifier: string })
         private browser window. Check the chat bubble on your home page and another
         page, such as About, and send a test message.
         If chat does not work, check that the address in Allowed URLs matches the live
-        site (including www if present) and that all three lines are in place.
+        site (including www if present) and that both lines are in place.
       </p>
     </section>
   );

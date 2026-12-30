@@ -81,8 +81,8 @@ def test_install(page, out):
     expect(page.locator("body")).to_contain_text("Publish")
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     buttons = page.get_by_role("button", name="Copy", exact=True)
-    expect(buttons).to_have_count(3)
-    for count, tag in enumerate(["adey_chat_id", "index.css", "index.js"], 1):
+    expect(buttons).to_have_count(2)
+    for count, tag in enumerate(["adey_chat_id", "index.js"], 1):
         buttons.first.click()
         expect(page.get_by_role("button", name="Copied")).to_have_count(count)
         assert tag in page.evaluate("navigator.clipboard.readText()")

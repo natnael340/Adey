@@ -7,7 +7,6 @@ import {
   PlanType,
   ResourceDataTypeWithPagination,
   ResourceFormType,
-  GenericResponseType,
   ThemeType,
   UserMessageDataWithPagination,
   UserType,
@@ -33,10 +32,6 @@ class Api {
         Authorization: "Bearer " + this.token,
       },
     });
-  }
-
-  get_token() {
-    return this.token;
   }
 
   async get_user_info() {
@@ -90,18 +85,6 @@ class Api {
     return data;
   }
 
-  async add_tool(chat_slug: string, tool: string) {
-    const { data } = await this.axios.post<GenericResponseType>(
-      `rag/chat/${chat_slug}/tools/${tool}`
-    );
-    return data;
-  }
-  async remove_tool(chat_slug: string, tool: string) {
-    const { data } = await this.axios.delete<GenericResponseType>(
-      `rag/chat/${chat_slug}/tools/${tool}`
-    );
-    return data;
-  }
   async update_chatbot(
     slug: string,
     chatForm: ChatFormType,

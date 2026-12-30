@@ -7,7 +7,7 @@ import AllowedURLList from "./AllowedURLList";
 import ChatDetailContext from "./ChatDetailContext";
 import ChatDetail from "./ChatDetail";
 import { authToken } from "@/app/components/protected_api";
-import Tools from "./Tools";
+import Resources from "./Resources";
 import Preferences from "./Preferences";
 
 type PropType = {
@@ -38,11 +38,9 @@ const BotDetailPage = async ({ params: { slug } }: PropType) => {
         <EmbedInstruction identifier={chat.identifier} />
         <AllowedURLList />
 
-        {(chat.tools.length > 0 || chat.available_tools.length > 0) && (
-          <div className="bg-white rounded-2xl border border-slate-200/60 overflow-hidden">
-            <Tools initialData={chat.resources} tools={chat.tools} available={chat.available_tools} />
-          </div>
-        )}
+        <div className="bg-white rounded-2xl border border-slate-200/60 overflow-hidden">
+          <Resources initialData={chat.resources} />
+        </div>
 
         <Preferences preferences={preferences} />
 

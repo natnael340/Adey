@@ -20,11 +20,6 @@ export type ChatType = {
   status: string;
 };
 
-export type ToolType = {
-  name: string;
-  slug: string;
-};
-
 export type WidgetSettingsType = {
   intro_text: string;
   widget_language: string;
@@ -46,8 +41,6 @@ export type ChatDetailType = {
   resources: ResourceType[] | [];
   allowed_urls: string[] | [];
   status: string;
-  tools: ToolType[] | [];
-  available_tools: ToolType[];
   preference: ThemeType | null;
 } & WidgetSettingsType;
 
@@ -174,22 +167,6 @@ export type DashboardDataType = {
   chat_statistics: DashboardChatBotType[];
 };
 
-export type PlanResponseType = {
-  status: string;
-  status_update_time: string;
-  id: string;
-  plan_id: string;
-  start_time: string;
-  quantity: string;
-  create_time: string;
-  plan_overridden: boolean;
-  links: {
-    href: string;
-    rel: string;
-    method: string;
-  }[];
-};
-
 export type GenericResponseType = {
   message: string;
   error: boolean;
@@ -233,32 +210,6 @@ export type ThemeType = {
   identifier: string;
   name: string;
   preferences: PreferenceType;
-};
-
-export type MessageFlag = "HUMAN" | "AI" | "SYSTEM";
-
-export interface SessionListMessageType {
-  username: string;
-  message: string;
-  message_type: MessageFlag;
-  session_id: string;
-  chat: ChatDetailType;
-  created: string;
-}
-
-export interface ConversationMessage {
-  username: string;
-  message: string;
-  message_type: MessageType;
-  created: string;
-  session_id: string;
-}
-
-export type SessionListMessages = {
-  count: number;
-  next: string;
-  previous: MessageFlag;
-  results: SessionListMessageType[];
 };
 
 export type AuthErrorMessage = {
