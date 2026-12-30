@@ -38,7 +38,12 @@ function Resources({ initialData }: ParamType) {
     if (api) {
       setError("");
       try {
-        await api.create_resource(identifier, resourceForm);
+        const saved = await api.create_resource(identifier, resourceForm);
+        // an older backend ignores the internal flag, so never leave the file public
+        if (resourceForm.is_internal && !saved.is_internal) {
+          await api.remove_resource(identifier, saved.slug);
+          throw new Error("internal flag not saved");
+        }
         onFormClose(false);
         await fetchResources(api);
       } catch {

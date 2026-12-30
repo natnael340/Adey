@@ -215,3 +215,7 @@ def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):
     serializer = ChatCreateSerializer(data=data, context={"request": request})
     assert not serializer.is_valid()
     assert set(serializer.errors) == {"widget_language", "widget_position", "intro_text"}
+
+
+def test_bot_page_from_before_the_release_still_gets_a_tools_list(chat):
+    assert ChatDetailSerializer(chat).data["tools"] == []

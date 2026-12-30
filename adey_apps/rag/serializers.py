@@ -344,6 +344,7 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     assistant_characters = AssistantCharacterSerializer(many=True)
     resources = serializers.SerializerMethodField()
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+    tools = serializers.ReadOnlyField(default=list)  # the previous bot page crashes without it; remove after the release
 
     class Meta:
         model = Chat
@@ -358,6 +359,7 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "assistant_characters",
             "assistant_picture_url",
             "resources",
+            "tools",
             "allowed_urls",
             "status",
             "preference",

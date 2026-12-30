@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 from pathlib import Path
 import os
 import environ
+from django.core.exceptions import ImproperlyConfigured
 from datetime import timedelta
 
 env = environ.Env()
@@ -53,6 +54,8 @@ AGENT_PASSES = {
     "router": "adey_apps.rag.router.RouterPass",
 }
 AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "router")
+if AGENT_DEFAULT_PASS not in AGENT_PASSES:  # stops a deploy before it migrates
+    raise ImproperlyConfigured(f"AGENT_DEFAULT_PASS must be one of: {', '.join(AGENT_PASSES)}")
 
 # Application definition
 

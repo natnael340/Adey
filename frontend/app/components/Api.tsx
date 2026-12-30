@@ -6,6 +6,7 @@ import {
   DashboardDataType,
   PlanType,
   ResourceDataTypeWithPagination,
+  ResourceType,
   ResourceFormType,
   ThemeType,
   UserMessageDataWithPagination,
@@ -125,7 +126,7 @@ class Api {
     form.append("document", resource_form.document);
     form.append("is_internal", String(!!resource_form.is_internal));
 
-    const { data } = await this.axios.post<ResourceFormType>(
+    const { data } = await this.axios.post<ResourceType>(
       `rag/${chat_slug}/resource/`,
       form
     );
