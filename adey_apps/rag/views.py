@@ -1,3 +1,4 @@
+import logging
 from uuid import uuid4
 import os
 
@@ -60,12 +61,14 @@ from adey_apps.rag.models import (
     PersonRequest,
 )
 from adey_apps.rag.tasks import get_rag_response
+from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
 
-# Create your views here.
+logger = logging.getLogger(__name__)
+
 
 class ChatViewSet(ReadOnlyModelViewSet):
     permission_classes = (IsAuthenticated,)
@@ -169,17 +172,17 @@ class MessageListCreateViewSet(ListCreateAPIView):
             raise Http404
     
     def perform_create(self, serializer):
-        chat_id = self.kwargs.get('chat_id')
-        user_session_id = self.request.COOKIES.get("user_session_id", uuid4())
-        try:
-            chat = Chat.objects.filter(identifier=chat_id).first()
-            serializer.save(chat=chat, session_id=user_session_id, message_type=MessageTypeChoices.HUMAN)
-            result = get_rag_response.delay(chat_id, user_session_id, self.request.data["message"])
-            self.kwargs["user_session_id"] = user_session_id
+        chat = get_object_or_404(Chat, identifier=self.kwargs["chat_id"])
+        session_id = self.request.COOKIES.get("user_session_id") or uuid4().hex
+        serializer.instance, should_answer = receive_question(
+            chat, session_id, serializer.validated_data["message"],
+            username=serializer.validated_data.get("username", Message.ANONYMOUS),
+        )
+        self.kwargs["user_session_id"] = session_id
+        self.kwargs["task_id"] = None
+        if should_answer:
+            result = get_rag_response.delay(self.kwargs["chat_id"], session_id, serializer.instance.message)
             self.kwargs["task_id"] = result.task_id
-        except Chat.DoesNotExist:
-            raise Http404
-        return super().perform_create(serializer)
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
@@ -207,8 +210,10 @@ class MessageResponseViewSet(GenericViewSet):
     @action(methods=["GET"], detail=False, url_path="status")
     def get_status(self, *args, **kwargs):
         task_id = kwargs.get("task_id", None)
-        print(AsyncResult(task_id))
         info = Progress(AsyncResult(task_id)).get_info()
+        if info["complete"] and not info["success"]:
+            logger.warning("Message task %s ended with state %s", task_id, info["state"])
+            info["result"] = "Sorry, we couldn't answer your message. Please try again later."
 
         return Response({
             "task_id": task_id,

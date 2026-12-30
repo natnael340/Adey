@@ -75,8 +75,8 @@ def test_reply_returns_and_is_never_cancelled(owned_chat, unreachable):
     async_to_sync(scenario)()
 
 
-def test_customer_can_still_chat(owned_chat, unreachable, mocker):
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+def test_customer_can_still_chat(owned_chat, unreachable, mocker, subscribe_owner):
+    subscribe_owner(owned_chat)
     mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("an answer"))
 
     async def scenario():
@@ -131,10 +131,10 @@ def test_slow_login_check_is_not_a_timeout(user_with_password, mocker):
     async_to_sync(scenario)()
 
 
-def test_reply_does_not_wait_for_another_customers_answer(owned_chat, mocker):
+def test_reply_does_not_wait_for_another_customers_answer(owned_chat, mocker, subscribe_owner):
     Message.objects.create(chat=owned_chat, session_id="b", message="hello", message_type="AI")
     HumanHandOff.objects.create(bot=owned_chat, session_id="b", is_handoff=True)
-    mocker.patch("adey_apps.rag.consumers.has_chat_request_permission", return_value=True)
+    subscribe_owner(owned_chat)
 
     def slow_answer(*args, **kwargs):
         time.sleep(1.5)

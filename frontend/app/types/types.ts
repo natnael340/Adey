@@ -47,6 +47,7 @@ export type ChatDetailType = {
   allowed_urls: string[] | [];
   status: string;
   tools: ToolType[] | [];
+  available_tools: ToolType[];
   preference: ThemeType | null;
 } & WidgetSettingsType;
 
