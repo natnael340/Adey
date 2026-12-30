@@ -344,7 +344,10 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     assistant_characters = AssistantCharacterSerializer(many=True)
     resources = serializers.SerializerMethodField()
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
-    tools = serializers.ReadOnlyField(default=list)  # the previous bot page crashes without it; remove after the release
+    tools = serializers.SerializerMethodField()  # the previous bot page crashes without it; remove after the release
+
+    def get_tools(self, obj):
+        return []
 
     class Meta:
         model = Chat
