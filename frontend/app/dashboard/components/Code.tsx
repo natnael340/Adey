@@ -1,10 +1,16 @@
 "use client";
 
-import React from "react";
+import { useState } from "react";
 
 const Code = ({ code }: { code: string }) => {
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(code);
+  const [status, setStatus] = useState("Copy");
+  const copyToClipboard = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setStatus("Copied");
+    } catch {
+      setStatus("Copy failed");
+    }
   };
   return (
     <div className="bg-slate-900 text-white p-4 rounded-lg max-w-full overflow-hidden">
@@ -14,9 +20,12 @@ const Code = ({ code }: { code: string }) => {
           className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-md transition-colors"
           onClick={copyToClipboard}
         >
-          Copy
+          {status}
         </button>
       </div>
+      {status === "Copy failed" && (
+        <p role="alert">Select the code below and copy it manually.</p>
+      )}
       <div className="overflow-x-auto">
         <pre className="text-sm text-slate-300 whitespace-pre-wrap break-all">
           <code>{code}</code>

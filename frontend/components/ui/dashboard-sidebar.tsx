@@ -17,19 +17,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   LayoutGrid,
   Bot,
-  Plug,
   MessageCircle,
-  FileText,
   LogOut,
   User,
   ChevronUp,
-  Settings,
 } from "lucide-react";
 import Image from "next/image";
 import { signOut } from "next-auth/react";
@@ -40,11 +36,6 @@ const BUILD_FEATURES = [
   { title: "Dashboard", icon: LayoutGrid, href: "/dashboard" },
   { title: "Bots", icon: Bot, href: "/dashboard/bots" },
   { title: "Messages", icon: MessageCircle, href: "/dashboard/messages" },
-  { title: "Integrations", icon: Plug, href: "/dashboard/integrations" },
-];
-
-const RESOURCES = [
-  { title: "Documentation", icon: FileText, href: "/docs" },
 ];
 
 type PropType = {
@@ -126,42 +117,6 @@ export function DashboardSidebar({ username }: PropType) {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-
-        <SidebarGroup>
-          <SidebarGroupLabel className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Resources
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu className="gap-0.5">
-              {RESOURCES.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isActive(item.href)}
-                    className={cn(
-                      "h-9 px-3 rounded-lg transition-all duration-200",
-                      isActive(item.href)
-                        ? "bg-slate-900 text-white hover:bg-slate-800 hover:text-white"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                    )}
-                  >
-                    <a href={item.href} className="flex items-center gap-3">
-                      <item.icon
-                        className={cn(
-                          "h-[18px] w-[18px]",
-                          isActive(item.href)
-                            ? "text-white"
-                            : "text-slate-500"
-                        )}
-                      />
-                      <span className="text-sm font-medium">{item.title}</span>
-                    </a>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter className="p-3">
@@ -191,11 +146,6 @@ export function DashboardSidebar({ username }: PropType) {
                 align="start"
                 className="w-56 rounded-xl p-1.5"
               >
-                <DropdownMenuItem className="rounded-lg px-3 py-2 cursor-pointer">
-                  <Settings className="h-4 w-4 mr-2.5 text-slate-500" />
-                  <span>Account settings</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="my-1" />
                 <DropdownMenuItem
                   onClick={() =>
                     signOut({ redirect: true, callbackUrl: "/auth/login" })

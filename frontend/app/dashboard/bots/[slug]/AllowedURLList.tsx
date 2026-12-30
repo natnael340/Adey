@@ -16,7 +16,7 @@ const AllowedURLList = () => {
   let { bot } = useContext(Context);
 
   if (!bot.allowed_urls || bot.allowed_urls.length === 0) {
-    return null;
+    return <p className="text-sm text-slate-600">No websites added yet. Use Edit Bot to add your site.</p>;
   }
 
   return (

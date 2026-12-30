@@ -115,3 +115,17 @@ class ScriptedLLM:
                 return reply
 
         return _Structured()
+
+
+@pytest.fixture
+def subscribe_owner():
+    from adey_apps.users.models import Plan, Subscription
+
+    def subscribe(chat, limit=100):
+        plan = Plan.objects.create(
+            name="Basic", period=Plan.MONTHLY, max_request_per_month=limit,
+            max_chatbot=3, max_webapp_per_bot=1, max_user_session=100, price=0,
+        )
+        Subscription.objects.create(user=chat.user, plan=plan)
+
+    return subscribe

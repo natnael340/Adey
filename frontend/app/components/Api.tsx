@@ -9,12 +9,10 @@ import {
   ResourceFormType,
   GenericResponseType,
   ThemeType,
-  UserMessageType,
   UserMessageDataWithPagination,
   UserType,
   HandoffType,
   SessionMessageType,
-  MessageType,
 } from "../types/types";
 
 const BASE_URL = `${process.env.NEXT_PUBLIC_BACKEND_PROTOCOL}://${process.env.NEXT_PUBLIC_BACKEND_DOMAIN}`;
@@ -140,9 +138,6 @@ class Api {
   }
   async create_resource(chat_slug: string, resource_form: ResourceFormType) {
     const form = new FormData();
-    const name_blob = new Blob([JSON.stringify({ name: resource_form.name })], {
-      type: "application/json",
-    });
     form.append("name", resource_form.name);
     form.append("document", resource_form.document);
     form.append("is_internal", String(!!resource_form.is_internal));

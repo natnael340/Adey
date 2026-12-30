@@ -8,14 +8,19 @@ import { Palette, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  preferences: ThemeType[];
+  preferences: ThemeType[] | null;
 };
 
 function Preferences({ preferences }: Props) {
-  let { api, identifier, preference, setPreference, bot } = useContext(Context);
+  let { api, identifier, setPreference, bot, setBot } = useContext(Context);
   const [pref, setPref] = useState<ThemeType | null>(null);
 
+  const [error, setError] = useState("");
+  if (!preferences) return <p role="alert">Could not load widget themes. Refresh to try again.</p>;
+  if (!preferences.length) return <p>There are no widget themes to choose from yet. You can still install chat.</p>;
+
   const changeTheme = async (theme: ThemeType) => {
+    setError("");
     setPreference(theme.preferences);
     setPref(theme);
   };
@@ -24,8 +29,11 @@ function Preferences({ preferences }: Props) {
     if (api && pref) {
       try {
         await api.set_preference(identifier, pref.identifier);
-      } catch (error) {
-        console.error("Error changing theme:", error);
+        setBot({ ...bot, preference: pref });
+        setPref(null);
+        setError("");
+      } catch {
+        setError("Could not save your theme. Try Apply Theme again.");
       }
     }
   };
@@ -63,6 +71,7 @@ function Preferences({ preferences }: Props) {
         </Button>
       </div>
 
+      {error && <p role="alert" className="p-4 text-red-700">{error}</p>}
       <div className="p-6">
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {preferences.map((theme) => (

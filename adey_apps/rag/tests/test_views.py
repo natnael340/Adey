@@ -7,9 +7,10 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from adey_apps.rag.constants import PERSON_AWAY
 from adey_apps.rag.serializers import ChatCreateSerializer
 from adey_apps.rag.models import Chat, HumanHandOff, Message
-from adey_apps.rag.person_request import request_person
+from adey_apps.rag.person_request import open_request, request_person
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
@@ -257,6 +258,37 @@ def test_unclosed_internal_marker_warns_even_when_nothing_public_remains(chat, l
     assert "unclosed" in response.json()["internal_hint"].lower()
 
 
+def test_http_limit_returns_notice_without_queueing_ai(chat, client, mocker, subscribe_owner):
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    subscribe_owner(chat, 0)
+    queue = mocker.patch("adey_apps.rag.views.get_rag_response.delay")
+    queue.return_value.task_id = "unexpected"
+    response = client.post(reverse("message-list-create", args=[chat.identifier]), {"message": "hi"})
+    assert response.status_code == 201
+    assert response.data["task_id"] is None
+    assert response.data["sender"] == "SYSTEM"
+    alert.delay.assert_called_once_with(open_request(chat, client.cookies["user_session_id"].value).pk)
+    queue.assert_not_called()
+
+
+def test_message_status_hides_provider_error(chat, client, mocker):
+    from adey_apps.rag.tasks import get_rag_response
+
+    error = "Error code: 429 - You exceeded your current quota, check your plan and billing details."
+    mocker.patch("adey_apps.rag.tasks.answer", side_effect=RuntimeError(error))
+    task = get_rag_response.apply(args=(str(chat.identifier), "session", "hello"), throw=False)
+    assert task.failed()
+    get_rag_response.backend.store_result(task.id, task.result, task.state)
+
+    response = client.get(reverse("message-status-get-status", args=[task.id]))
+    assert response.status_code == 200
+    progress = response.json()["progress"]
+    assert progress["success"] is False
+    assert progress["result"] == "Sorry, we couldn't answer your message. Please try again later."
+    assert error not in response.content.decode()
+
+
 SESSION = "0123456789abcdef0123456789abcdef"
 
 
@@ -353,3 +385,28 @@ def test_renaming_a_resource_refreshes_title_warnings(chat, logged_in_client, re
         response = _edit(logged_in_client, "patch", resource, {"name": name})
         assert response.status_code == 200
         assert response.json()["internal_hint"] == hint
+
+
+def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with_password, chat_factory, subscribe_owner, mocker):
+    chat = chat_factory(user=user_with_password)
+    subscribe_owner(chat, 0)
+    mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    alert = mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    logged_in_client.cookies["user_session_id"] = "waiting"
+    messages = reverse("message-list-create", args=[chat.identifier])
+    inbox = reverse("bot-messages-list")
+
+    logged_in_client.post(messages, {"message": "Can I speak to a person?"})
+    assert logged_in_client.get(inbox).json()["results"][0]["waiting"]
+    takeover = reverse("human-handoff-list", args=[chat.slug, "waiting"])
+    assert logged_in_client.post(takeover, {"is_handoff": True}).status_code == 200
+    logged_in_client.post(messages, {"message": "hello"})
+    assert not logged_in_client.get(inbox).json()["results"][0]["waiting"]
+    alert.delay.assert_called_once()
+    assert Message.objects.filter(chat=chat, message_type="SYSTEM").count() == 2
+
+    assert logged_in_client.post(takeover, {"is_handoff": False}).status_code == 200
+    response = logged_in_client.post(messages, {"message": "another question"})
+    assert response.data["message"] == PERSON_AWAY
+    assert logged_in_client.get(inbox).json()["results"][0]["waiting"]
+    assert alert.delay.call_count == 2
