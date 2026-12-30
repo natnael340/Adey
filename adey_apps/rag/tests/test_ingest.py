@@ -299,3 +299,9 @@ def test_inline_private_note_is_still_hidden():
 def test_sensitive_title_words_do_not_warn_in_prose(db, resource_factory, text):
     resource = resource_factory(name="FAQ", document_type="TXT", document=ContentFile(text.encode(), name="f"))
     assert not find_internal_hint(resource, load_resource(resource))
+
+
+@pytest.mark.parametrize("text", ["Open [internal section]secret[/internal section] today",
+                                  "Open [internal - staff]secret[/internal - staff] today"])
+def test_labelled_closing_markers_still_hide_what_came_before(text):
+    assert strip_internal(text) == " today"

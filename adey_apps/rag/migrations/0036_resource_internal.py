@@ -48,5 +48,12 @@ class Migration(migrations.Migration):
             name="version",
             field=models.UUIDField(default=uuid.uuid4, editable=False),
         ),
+        # the old backend keeps adding documents while a release rolls out, without naming these columns
+        migrations.RunSQL(
+            "ALTER TABLE rag_resource ALTER COLUMN is_internal SET DEFAULT false,"
+            " ALTER COLUMN internal_hint SET DEFAULT '', ALTER COLUMN version SET DEFAULT gen_random_uuid()",
+            reverse_sql="ALTER TABLE rag_resource ALTER COLUMN is_internal DROP DEFAULT,"
+            " ALTER COLUMN internal_hint DROP DEFAULT, ALTER COLUMN version DROP DEFAULT",
+        ),
         migrations.RunPython(link_chunks_to_versions, reverse_code=migrations.RunPython.noop),
     ]

@@ -57,7 +57,7 @@ def strip_internal(text: str, metadata: dict | None = None) -> str:
         label = label.partition(":")[0]
         label = re.sub(r"[^a-z0-9/]", "", label.replace("⁄", "/").replace("∕", "/"))
         closing = label.startswith("/")
-        if label.lstrip("/") not in _MARKER_LABELS:
+        if label.lstrip("/") not in _MARKER_LABELS and not label.startswith("/internal"):
             continue
         if kind in ("MD", "HTML") and not closing and not depth and _LINK_TARGET.match(text, match.end()):
             continue
