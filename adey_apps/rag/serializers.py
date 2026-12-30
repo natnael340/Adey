@@ -186,7 +186,7 @@ class ResourceSerializer(serializers.ModelSerializer):
         if file_changed or published:
             instance.chat.status = "ready"
             instance.chat.save()
-        return self.scan(instance) if file_changed else instance
+        return self.scan(instance) if file_changed or "name" in validated_data else instance
 
     def scan(self, instance):
         try:
