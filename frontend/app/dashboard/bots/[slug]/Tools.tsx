@@ -199,11 +199,6 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
                       </AccordionTrigger>
                       <AccordionContent className="px-4 pb-4">
                         <div className="space-y-2">
-                          {error && (
-                            <p role="alert" className="text-sm text-red-600">
-                              {error}
-                            </p>
-                          )}
                           {resources.length === 0 ? (
                             <p className="text-sm text-slate-400 py-2">
                               No resources yet. Add a document to give your bot information about your business.
@@ -214,12 +209,12 @@ function Tools({ initialData, tools: attachedTools, available }: ParamType) {
                                 key={index}
                                 className="p-3 bg-slate-50 rounded-lg"
                               >
-                              <div className="flex items-center justify-between">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <a
                                   href={resource.document}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900 truncate"
+                                  className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900 max-w-full truncate"
                                 >
                                   <FileText className="h-4 w-4 text-slate-400 shrink-0" />
                                   <span className="truncate">

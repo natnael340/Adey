@@ -254,7 +254,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ('username', 'message', 'message_type', "sender", "seen", "created")
+        fields = ("id", "username", "message", "message_type", "sender", "seen", "created", "client_id", "sources")
 
     def get_message_type(self, instance):
         is_customer = instance.message_type == MessageTypeChoices.HUMAN

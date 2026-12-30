@@ -20,4 +20,8 @@ class Migration(migrations.Migration):
             name='widget_position',
             field=models.CharField(choices=[('right', 'Bottom right'), ('left', 'Bottom left')], default='right', max_length=5),
         ),
+        migrations.RunSQL(
+            "ALTER TABLE rag_chat ALTER COLUMN widget_language SET DEFAULT 'en', ALTER COLUMN widget_position SET DEFAULT 'right'",
+            reverse_sql="ALTER TABLE rag_chat ALTER COLUMN widget_language DROP DEFAULT, ALTER COLUMN widget_position DROP DEFAULT",
+        ),
     ]

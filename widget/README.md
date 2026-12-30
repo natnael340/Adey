@@ -35,5 +35,19 @@ site runs, look at `<adey-widget data-version="...">` on the page.
 Once the version is reserved, CI skips it even if the live copy or check failed. To retry that copy or
 to go back, run `./release.sh 1.0.0` with AWS credentials that can write to `static/chatbots/`.
 
+If you roll back to a backend without message IDs, roll back the widget with it to prevent duplicate sends on reconnect.
+
 CI needs the secrets `WIDGET_AWS_ACCESS_KEY_ID` and `WIDGET_AWS_SECRET_ACCESS_KEY` for a user that may only
 `s3:PutObject` on `app.adeychatbot/static/chatbots/*`.
+
+## Chat delivery
+
+The widget keeps pending turns in session storage until the server confirms a team handoff or returns the
+checked answer. If storage is blocked, pending turns survive network changes while the page stays open.
+Reconnects reuse the same client ID and request messages after the last history snapshot. Released widgets
+can still send messages without IDs.
+
+Citation checks can reject the entire draft, so the widget shows typing during generation and progressively
+reveals the checked answer. Reduced motion shows it immediately. Replies support bare HTTP(S) URLs,
+`[Shop](https://example.org)`, `[button: Order](https://example.org/order)` and
+`![Cup](https://example.org/cup.png)`. HTML is displayed as text.

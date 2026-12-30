@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Answer } from "./Answer";
 import { Conversation } from "./api";
 import { translate } from "./i18n";
 import { DEFAULT_THEME, themeVars } from "./theme";
@@ -26,36 +27,68 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
   const [unread, setUnread] = useState(settings.unread_messages_count);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const [messages, setMessages] = useState<Message[]>(
-    settings.messages.length ? settings.messages : [{ message: settings.intro_text, sender: "AI" }]
-  );
   const root = useRef<HTMLDivElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
 
   const onFrame = useRef<(frame: Frame) => void>(() => {});
-  onFrame.current = (frame) => {
-    if (frame.type === "error") {
-      setError(frame.message ?? "");
-    } else if (!frame.type) {
-      // the greeting, saved when the chat first opens; it is already on screen from the settings
-      conversation.markSeen();
-    } else if (frame.type === "message" && frame.message) {
-      const message: Message = { message: frame.message, sender: frame.sender ?? "AI" };
-      setMessages((current) => [...current, message]);
-      if (open) conversation.markSeen();
-      else setUnread((count) => count + 1);
-    }
-  };
   const conversation = useMemo(
-    () => new Conversation(chatId, settings.session_id, (frame) => onFrame.current(frame), setConnected),
+    () => new Conversation(chatId, settings, (frame) => onFrame.current(frame), setConnected),
     []
   );
+  const [messages, setMessages] = useState<Message[]>(() => {
+    const rows = settings.messages.map(row => ({ ...row }));
+    if (!rows.length) rows.push({ message: settings.intro_text, sender: "AI" });
+    for (const turn of conversation.outbox) {
+      const row = rows.find(m => m.client_id === turn.client_id && m.sender === "HUMAN");
+      const status = turn.failed ? "failed" : "sending";
+      if (row) row.status = status;
+      else rows.push({ ...turn, sender: "HUMAN", status });
+    }
+    return rows;
+  });
+  const known = useRef(new Set(settings.messages.map(m => m.id)));
+  const typing = messages.some(m => m.status === "sent" && conversation.outbox.some(t => t.client_id === m.client_id));
+  onFrame.current = (frame) => {
+    const { type, message, client_id, id } = frame;
+    if (type === "error") setError(message ?? "");
+    if (!type) {
+      conversation.markSeen();
+      return;
+    }
+    if (type === "message" || type === "history") {
+      if (id && known.current.has(id)) return;
+      if (id) known.current.add(id);
+      const sender = frame.sender ?? "AI";
+      const row: Message = { ...frame, message: message ?? "", sender, animate: type === "message" && sender === "AI" && open };
+      const greeting = type === "history" && !settings.messages.length && sender === "AI" && !client_id;
+      setMessages(current => {
+        if (greeting && !current[0].id) return [row, ...current.slice(1)];
+        const local = sender === "HUMAN" && client_id && current.find(m => m.sender === sender && m.client_id === client_id);
+        if (local) return current.map(m => m === local ? { ...m, id } : m);
+        // Keep the local greeting first and unsaved questions after persisted messages.
+        const position = (m: Message) => m.id ?? (m.sender === "HUMAN" ? Infinity : 0);
+        return [...current, row].sort((a, b) => position(a) - position(b));
+      });
+      if (sender !== "HUMAN") {
+        if (open) conversation.markSeen();
+        else if (!greeting) setUnread(count => count + 1);
+      }
+    } else if (client_id) {
+      if (id) known.current.add(id);
+      const status = type === "error" ? "failed" : type === "sending" ? "sending" : "sent";
+      setMessages(current => {
+        const local = current.find(m => m.sender === "HUMAN" && m.client_id === client_id);
+        if (!local) return [...current, { sender: "HUMAN", client_id, message: message ?? "", status }];
+        return current.map(m => m === local ? { ...m, id: id ?? m.id, status } : m);
+      });
+    }
+  };
 
   useEffect(() => {
     // someone who has chatted before may get a reply from the team while the chat is closed
-    if (settings.messages.length) conversation.connect();
+    if (settings.messages.length || conversation.outbox.length) conversation.connect();
   }, []);
 
   useEffect(() => {
@@ -76,6 +109,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     viewport?.addEventListener("resize", fit);
     viewport?.addEventListener("scroll", fit);
     return () => {
+      setMessages(rows => rows.map(row => row.animate ? { ...row, animate: false } : row));
       viewport?.removeEventListener("resize", fit);
       viewport?.removeEventListener("scroll", fit);
       // here, not on click: removing the panel would take the focus away again
@@ -83,14 +117,12 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     };
   }, [open]);
 
-  useEffect(() => {
-    log.current?.scrollTo?.(0, log.current.scrollHeight);
-  }, [messages, open]);
+  const scroll = () => log.current?.scrollTo?.(0, log.current.scrollHeight);
+  useEffect(scroll, [messages, open]);
 
   const send = () => {
     const message = draft.trim();
     if (!message) return;
-    setMessages((current) => [...current, { message, sender: "HUMAN" }]);
     setDraft("");
     setError("");
     conversation.sendMessage(message);
@@ -139,13 +171,24 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
             </button>
           </header>
           <div class="messages" role="log" aria-label={settings.assistant_name} tabIndex={0} ref={log}>
-            {messages.map(({ message, sender }, index) => (
-              <div key={index} class={`message ${sender.toLowerCase()}`} dir="auto">
+            {messages.map(({ message, sender, id, client_id, status, sources, animate }, index) => (
+              <div key={client_id ? sender + client_id : id ?? `local-${index}`} class={`message ${sender.toLowerCase()}`} dir="auto">
                 {sender === "HUMAN" && <span class="sr-only">{t.you} </span>}
                 {sender === "AGENT" && <bdi>{t.team} </bdi>}
-                {message}
+                {sender === "HUMAN" ? message : (
+                  <Answer message={message} sources={sources} animate={animate} onGrow={scroll} sourceLabel={t.sources} />
+                )}
+                {status && <small class="delivery">{t[status]}</small>}
+                {status === "failed" && (
+                  <button type="button" class="action" onClick={() => {
+                    setError("");
+                    conversation.sendMessage(message, client_id);
+                    input.current?.focus();
+                  }}>{t.retry}</button>
+                )}
               </div>
             ))}
+            {typing && <div class="message ai">{t.typing}</div>}
           </div>
           {error && (
             <div class="error" role="alert">
