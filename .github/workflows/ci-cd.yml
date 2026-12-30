@@ -75,8 +75,32 @@ jobs:
       - name: Run tests
         run: python -m pytest
 
+  bot-changes:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      passed: ${{ steps.passed.outputs.cache-hit }}
+
+    steps:
+      - *checkout
+
+      # Compares with the last version that passed, so a failed version cannot ship behind an unrelated change.
+      - name: Fingerprint everything the bot's answers depend on
+        id: key
+        run: echo "key=answer-quality-${{ hashFiles('adey_apps/rag/**/*.py', 'adey_apps/rag/evals/**', 'adey/settings.py', 'requirements*.txt', '!adey_apps/rag/tests/**', '!adey_apps/rag/evals/results.jsonl') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an earlier pass
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: .answer-quality-passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
   answer-quality:
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
+    needs: bot-changes
+    if: needs.bot-changes.outputs.passed != 'true'
     continue-on-error: true  # THE SWITCH: true = a missed target only warns; set to false once #54 is merged so it blocks the release
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -112,6 +136,13 @@ jobs:
             echo "::warning title=Answer quality::A bot missed its target or could not be measured. See the job summary."
             exit 1
           fi
+          touch .answer-quality-passed
+
+      - name: Remember that this version passed
+        uses: actions/cache/save@v4
+        with:
+          path: .answer-quality-passed
+          key: ${{ needs.bot-changes.outputs.key }}
 
       - name: Keep the answers
         if: always()
@@ -121,7 +152,8 @@ jobs:
           path: answers-*.jsonl
 
   build-image:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # A skipped answer-quality job must not stop the release; a failed one must.
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [test, answer-quality]
     runs-on: ubuntu-latest
     permissions:
@@ -155,7 +187,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.build-image.result == 'success' }}
     needs: build-image
     runs-on: ubuntu-latest
     environment: production
