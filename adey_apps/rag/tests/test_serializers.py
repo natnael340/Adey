@@ -5,7 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 import pytest
 from rest_framework.exceptions import ValidationError
 from adey_apps.rag.models import Resource
-from adey_apps.rag.serializers import ChatCreateSerializer, ResourceSerializer
+from adey_apps.rag.serializers import ChatDetailSerializer, ChatCreateSerializer, ResourceSerializer
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
 pytestmark = pytest.mark.django_db
