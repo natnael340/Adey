@@ -20,4 +20,11 @@ class Migration(migrations.Migration):
             name='usage_warning_key',
             field=models.CharField(default='', editable=False, max_length=32),
         ),
+        # the old backend keeps creating accounts while a release rolls out, without naming these columns
+        migrations.RunSQL(
+            "ALTER TABLE users_subscription ALTER COLUMN limit_reached_key SET DEFAULT '',"
+            " ALTER COLUMN usage_warning_key SET DEFAULT ''",
+            reverse_sql="ALTER TABLE users_subscription ALTER COLUMN limit_reached_key DROP DEFAULT,"
+            " ALTER COLUMN usage_warning_key DROP DEFAULT",
+        ),
     ]
