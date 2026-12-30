@@ -7,13 +7,16 @@ from rest_framework.exceptions import PermissionDenied
 from adey_apps.rag.models import Message, MessageTypeChoices
 
 
+def origin_allowed(origin: str, chat) -> bool:
+    if origin in settings.FRONTEND_URLS:
+        return True
+    host = urlparse(origin).netloc
+    return bool(host) and any(host == urlparse(url).netloc for url in chat.allowed_urls)
+
+
 class HasChatBotPermission(BasePermission):
     def has_object_permission(self, request, view, obj):
-        origin = request.headers.get('origin', "")
-        if request.headers.get("Origin", "") in settings.FRONTEND_URLS:
-            return True
-        
-        if any(urlparse(origin).netloc == urlparse(url).netloc for url in obj.allowed_urls):
+        if origin_allowed(request.headers.get("Origin", ""), obj):
             return True
 
         raise PermissionDenied("Origin not allowed.")

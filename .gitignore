@@ -6,7 +6,6 @@ venv
 .staging.env
 
 ./frontend/node_modules/
-./chat_widget/node_modules/
 
 **/__pycache__
 
