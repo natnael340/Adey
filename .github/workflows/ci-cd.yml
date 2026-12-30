@@ -70,6 +70,35 @@ jobs:
       - name: Run tests
         run: python -m pytest
 
+  widget:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: widget
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: widget/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Check it stays small
+        run: test "$(gzip -c dist/index.js | wc -c)" -lt 20000
+
   build-image:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
@@ -136,3 +165,33 @@ jobs:
             git checkout --detach "$IMAGE_TAG"
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             ./devops/scripts/deploy.sh "$IMAGE_TAG"
+
+  # After the backend, so a new widget never meets an old API.
+  release-widget:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [widget, deploy]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: widget-release
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build
+        working-directory: widget
+        run: npm ci && npm run build
+
+      - name: Publish to S3 if the version is new
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.WIDGET_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.WIDGET_AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-2
+        run: ./widget/release.sh

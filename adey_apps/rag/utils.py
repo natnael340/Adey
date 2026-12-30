@@ -21,6 +21,14 @@ class Url(object):
         return hash(self.parts)
 
 
+def visitor_session_id(query, cookies) -> str:
+    """Browsers block our cookie on customer sites, so the widget keeps its session id itself and sends it."""
+    session_id = query.get("session_id", "")
+    if re.fullmatch(r"[0-9a-f]{32}", session_id):
+        return session_id
+    return cookies.get("user_session_id", "")
+
+
 def key_value_to_dict(value) -> dict:
     return dict(
         item.strip().split("=") for item in value.split(";")
