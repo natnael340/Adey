@@ -1,7 +1,6 @@
 import React from "react";
-import Api from "@/app/components/Api";
 import ChatContext from "@/app/hooks/ChatContext";
-import { authToken } from "@/app/components/protected_api";
+import { authApi, authToken } from "@/app/components/protected_api";
 import MessagesPage from "./MessagesPage";
 import { MessageCircle } from "lucide-react";
 
@@ -12,7 +11,7 @@ interface Props {
 const MessagesPageRoot = async ({ searchParams }: Props) => {
   const { bot, session } = searchParams;
   const token = await authToken();
-  const api = new Api(token);
+  const api = await authApi();
   const data = await api.get_messages();
   const bots = await api.get_chatbots();
 
