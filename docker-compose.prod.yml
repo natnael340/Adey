@@ -131,6 +131,7 @@ services:
 
   broker:
     image: rabbitmq:3-management
+    restart: unless-stopped
     hostname: rabbit1
     env_file:
       - .production.env

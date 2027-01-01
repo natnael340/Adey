@@ -128,6 +128,7 @@ jobs:
 
   answer-quality:
     needs: bot-changes
+    environment: production  # the API keys are secrets of this environment
     if: needs.bot-changes.outputs.passed != 'true'
     continue-on-error: false  # THE SWITCH: false = a missed target or a leak stops the release; true = it only warns
     runs-on: ubuntu-latest
