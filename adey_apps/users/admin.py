@@ -1,5 +1,5 @@
 from django.contrib import admin
-from adey_apps.users.models import User, Plan, Subscription, SubscriptionOrder, TokenGenerationLog
+from adey_apps.users.models import User, Plan, Subscription, SubscriptionOrder, TokenGenerationLog, Workspace, WorkspaceMember
 # Register your models here.
 
 @admin.register(User)
@@ -11,14 +11,32 @@ class PlanAdmin(admin.ModelAdmin):
     list_display = ("identifier", "name", "period", "price")
 
 
+class WorkspaceMemberInline(admin.TabularInline):
+    model = WorkspaceMember
+
+
+class SubscriptionInline(admin.StackedInline):
+    model = Subscription
+    exclude = ("user",)
+    # the dashboard needs a plan
+    min_num = 1
+    validate_min = True
+
+
+@admin.register(Workspace)
+class WorkspaceAdmin(admin.ModelAdmin):
+    list_display = ("name", "identifier")
+    inlines = (WorkspaceMemberInline, SubscriptionInline)
+
+
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
-    list_display = ("user", "plan", "status", "end_at")
+    list_display = ("workspace", "plan", "status", "end_at")
 
 
 @admin.register(SubscriptionOrder)
 class SubscriptionAdmin(admin.ModelAdmin):
-    list_display = ("order_id", "user", "verified", "canceled")
+    list_display = ("order_id", "workspace", "verified", "canceled")
 
 
 @admin.register(TokenGenerationLog)

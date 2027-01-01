@@ -7,7 +7,7 @@ from django.db import connection, migrations
 from langchain_core.documents import Document
 
 from adey_apps.rag import db as rag_db
-from adey_apps.rag.models import Resource
+from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.retrieval import hybrid_search
 
 
@@ -48,8 +48,12 @@ def test_previous_backend_can_still_add_documents(db, chat):
 def test_previous_backend_can_insert_chats_and_messages(user):
     with connection.cursor() as cursor:
         # pytest uses --no-migrations, so apply the database defaults to its model-built schema.
-        for name in ("0034_message_unanswered", "0035_chat_widget_language_and_position", "0037_widget_delivery"):
-            migration = import_module(f"adey_apps.rag.migrations.{name}").Migration
+        for name in (
+            "rag.migrations.0034_message_unanswered", "rag.migrations.0035_chat_widget_language_and_position",
+            "rag.migrations.0037_widget_delivery", "users.migrations.0024_workspaces",
+            "rag.migrations.0040_chat_workspace",
+        ):
+            migration = import_module(f"adey_apps.{name}").Migration
             for operation in migration.operations:
                 if isinstance(operation, migrations.RunSQL):
                     cursor.execute(operation.sql)
@@ -62,9 +66,22 @@ def test_previous_backend_can_insert_chats_and_messages(user):
         """, [user.pk])
         chat_id, language, position = cursor.fetchone()
         assert (language, position) == ("en", "right")
+        assert Chat.objects.get(pk=chat_id).workspace == user.workspaces.get()
         cursor.execute("""
             INSERT INTO rag_message (created, updated, chat_id, session_id, username, message, message_type, seen)
             VALUES (now(), now(), %s, 'visitor', 'Anonymous', 'Hello', 'HUMAN', true)
             RETURNING unanswered, delivery, sources::text
         """, [chat_id])
         assert cursor.fetchone() == (False, "", "[]")
+
+
+def test_existing_bots_move_over(db, user_factory):
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE rag_chat ALTER COLUMN workspace_id DROP NOT NULL")
+    chats = [Chat.objects.create(name="Support", user=user_factory()) for _ in range(2)]
+
+    import_module("adey_apps.rag.migrations.0040_chat_workspace").attach_chats(apps, None)
+
+    for chat in chats:
+        chat.refresh_from_db()
+        assert chat.workspace == chat.user.workspaces.get()

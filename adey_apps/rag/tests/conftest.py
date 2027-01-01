@@ -126,6 +126,6 @@ def subscribe_owner():
             name="Basic", period=Plan.MONTHLY, max_request_per_month=limit,
             max_chatbot=3, max_webapp_per_bot=1, max_user_session=100, price=0,
         )
-        Subscription.objects.create(user=chat.user, plan=plan)
+        Subscription.objects.create(workspace=chat.workspace, user=chat.user, plan=plan)
 
     return subscribe
