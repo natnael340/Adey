@@ -13,8 +13,8 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 from pathlib import Path
 import os
 import environ
+from django.core.exceptions import ImproperlyConfigured
 from datetime import timedelta
-from django.contrib.staticfiles import handlers
 
 env = environ.Env()
 
@@ -37,7 +37,6 @@ ENVIRONMENT = env.str("ENVIRONMENT", "development")
 
 ALLOWED_HOSTS = [env.str("ALLOWED_HOSTS", "*")]
 
-OPENAI_API_KEY = env.str("OPENAI_API_KEY", "")
 PG_VECTOR_DB_URL = env.str("PG_VECTOR_DB_URL", "")
 # Per-process pool sizes; keep (backend + celery processes) * total under the DB connection limit.
 PG_VECTOR_POOL_SIZE = env.int("PG_VECTOR_POOL_SIZE", 3)
@@ -55,6 +54,8 @@ AGENT_PASSES = {
     "router": "adey_apps.rag.router.RouterPass",
 }
 AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "router")
+if AGENT_DEFAULT_PASS not in AGENT_PASSES:  # stops a deploy before it migrates
+    raise ImproperlyConfigured(f"AGENT_DEFAULT_PASS must be one of: {', '.join(AGENT_PASSES)}")
 
 # Application definition
 
@@ -254,11 +255,6 @@ ALLOWED_IMAGE_EXTENSIONS = ["jpg", "png", "jpeg"]
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
-
-# Stripe Api keys
-STRIPE_SECRET_TEST_KEY = env.str("STRIPE_SECRET_TEST_KEY")
-
-
 
 # Email Configuration
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

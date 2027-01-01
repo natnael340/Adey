@@ -1,13 +1,10 @@
 from typing import Any, Dict
 
-from django.contrib.sites.shortcuts import get_current_site
 from django.contrib.auth import authenticate
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.models import update_last_login
-from django.core.validators import RegexValidator
-from django.urls import reverse
 from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 

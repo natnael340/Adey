@@ -1,13 +1,6 @@
 from corsheaders.signals import check_request_enabled
-from rest_framework.request import Request
 import re
-from asgiref.sync import async_to_sync
-from adey_apps.rag.models import Chat
-from django.dispatch import receiver
 from django.conf import settings
-
-async def get_chat(identifier):
-    return await Chat.objects.aget(identifier=identifier)
 
 def cors_allow_chatbot_request(sender, request, **kwargs):
     origin = request.headers.get("Origin", "")

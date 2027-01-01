@@ -1,5 +1,4 @@
 import pytest
-from rest_framework import status
 from pytest_factoryboy import register
 from adey_apps.users.factories import UserFactory
 from adey_apps.rag.factories import AssistantCharacterFactory, ChatFactory, ResourceFactory

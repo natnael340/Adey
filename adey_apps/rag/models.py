@@ -1,4 +1,3 @@
-from collections.abc import Iterable
 from django.db import models, transaction
 from django.db.models.functions import Now
 from django.core.exceptions import ValidationError
@@ -112,7 +111,6 @@ class Chat(BaseModel):
     )
     widget_language = models.CharField(max_length=5, choices=WidgetLanguageChoices.choices, default=WidgetLanguageChoices.ENGLISH)
     widget_position = models.CharField(max_length=5, choices=WidgetPositionChoices.choices, default=WidgetPositionChoices.RIGHT)
-    tools = models.ManyToManyField("rag.AgentTool", blank=True)
 
     class Meta:
         constraints = [
@@ -182,25 +180,6 @@ class WidgetPreference(BaseModel):
 
     def __str__(self) -> str:
         return self.name
-
-
-class AgentTool(BaseModel):
-    class ToolTypeChoices(models.TextChoices):
-        RAG = "rag", "Retrieval Augmented Generation"
-        API = "api", "API Call"
-        APS = "aps", "Appointment Scheduler"
-
-    name = models.CharField(max_length=256)
-    slug = models.SlugField(max_length=300, blank=True)
-    description = models.TextField(blank=True)
-    tool_type = models.CharField(max_length=3, choices=ToolTypeChoices.choices, default=ToolTypeChoices.RAG)
-    tool_path = models.CharField(max_length=256, blank=True)
-    is_active = models.BooleanField(default=False)
-
-    def save(self, **kwargs) -> None:
-        if not self.slug:
-            self.slug = slugify(self.name)
-        return super().save(**kwargs)
 
 
 class ChatSkill(BaseModel):

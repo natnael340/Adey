@@ -2,11 +2,9 @@ import json
 import logging
 import time
 import base64
-from datetime import datetime
 import magic
 
 from rest_framework import serializers
-from django.http import Http404
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db.models.functions import TruncDate
@@ -16,7 +14,7 @@ from django.core.validators import FileExtensionValidator
 
 from adey_apps.rag.ingest import find_internal_hint, load_resource
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
-from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, AgentTool, WidgetPreference, HumanHandOff
+from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, WidgetPreference, HumanHandOff
 from adey_apps.adey_commons.serializers import ManyToManyListField, SessionDefault, BotDefault
 
 logger = logging.getLogger(__name__)
@@ -98,9 +96,6 @@ class ChatCreateSerializer(serializers.ModelSerializer):
             "widget_position",
         )
 
-    def get_assistant_picture_url(self, instance):
-        return instance.assistant_picture.url
-        
     def validate_assistant_picture_data(self, value: str):
         if value and value.startswith("data:image/"):
             extension = value.split(";")[0].split("/")[1]
@@ -260,17 +255,6 @@ class MessageSerializer(serializers.ModelSerializer):
         is_customer = instance.message_type == MessageTypeChoices.HUMAN
         return (MessageTypeChoices.HUMAN if is_customer else MessageTypeChoices.AI).value
 
-    def get_assistant_picture_url(self, instance):
-        if instance.assistant_picture:
-            request = self.context.get("request", None)
-            if request:
-                return request.build_absolute_uri(instance.assistant_picture.url)
-            return instance.assistant_picture.url
-
-        return ""
-    
-    def get_resources(self, instance):
-        return instance.resource_set.count()
 
 class SessionMessageSerializer(serializers.ModelSerializer):
     class Meta:
@@ -346,15 +330,6 @@ class ChatBotAnalyticsSerializer(serializers.ModelSerializer):
         ).annotate(count=Count('session_id')).count()
 
 
-class AgentToolSerializer(serializers.ModelSerializer):
-    name = serializers.CharField(read_only=True)
-    slug = serializers.SlugField(read_only=True)
-
-    class Meta:
-        model = AgentTool
-        fields = ('name', 'slug')
-
-
 class WidgetPreferenceSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -368,13 +343,11 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     assistant_picture_url = serializers.SerializerMethodField()
     assistant_characters = AssistantCharacterSerializer(many=True)
     resources = serializers.SerializerMethodField()
-    available_tools = serializers.SerializerMethodField()
-    tools = AgentToolSerializer(many=True, read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+    tools = serializers.SerializerMethodField()  # the previous bot page crashes without it; remove after the release
 
-    def get_available_tools(self, obj):
-        tools = AgentTool.objects.filter(tool_type=AgentTool.ToolTypeChoices.RAG)
-        return AgentToolSerializer(tools, many=True).data
+    def get_tools(self, obj):
+        return []
 
     class Meta:
         model = Chat
@@ -389,10 +362,9 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "assistant_characters",
             "assistant_picture_url",
             "resources",
+            "tools",
             "allowed_urls",
             "status",
-            "tools",
-            "available_tools",
             "preference",
             "intro_text",
             "widget_language",
@@ -411,7 +383,6 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "resources",
             "allowed_urls",
             "status",
-            "tools",
             "preference",
             "intro_text",
             "widget_language",

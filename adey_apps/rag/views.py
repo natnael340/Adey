@@ -1,10 +1,5 @@
-import logging
 from uuid import uuid4
-import os
 
-from django.utils import timezone
-from django.http import Http404
-from django.conf import settings
 from django.db.models import Count, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.db.models import Max
@@ -12,9 +7,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 
 from rest_framework.viewsets import ModelViewSet, GenericViewSet, ReadOnlyModelViewSet
 from rest_framework.views import APIView
-from rest_framework.mixins import ListModelMixin, CreateModelMixin, UpdateModelMixin
-from rest_framework.generics import ListCreateAPIView, CreateAPIView, RetrieveAPIView, UpdateAPIView, GenericAPIView
-from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.mixins import ListModelMixin, CreateModelMixin
+from rest_framework.generics import CreateAPIView, RetrieveAPIView, UpdateAPIView
+from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
@@ -22,15 +17,11 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from django_filters import rest_framework as filters
 
-from celery.result import AsyncResult
-from celery_progress.backend import Progress
-
 from adey_apps.rag.filters import MessageFilter
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.serializers import (
     ChatSerializer, 
     ChatCreateSerializer, 
-    MessageSerializer, 
     ResourceSerializer, 
     ChatBotSerializer,
     MessageAnalyticsSerializer,
@@ -55,19 +46,14 @@ from adey_apps.rag.models import (
     Resource, 
     Message, 
     MessageTypeChoices, 
-    AgentTool, 
     WidgetPreference,
     HumanHandOff,
     PersonRequest,
 )
-from adey_apps.rag.tasks import get_rag_response
-from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
-
-logger = logging.getLogger(__name__)
 
 
 class ChatViewSet(ReadOnlyModelViewSet):
@@ -112,7 +98,13 @@ class ResourceViewSet(ChatMixin, ModelViewSet):
         Filter Resource with chat's slug and chat author.
         """
         return Resource.objects.filter(chat=self.request.chat)
-       
+
+    def perform_destroy(self, instance):
+        super().perform_destroy(instance)
+        # A finished bot offers no rebuild, so nothing else would clear its passages.
+        if not instance.chat.resource_set.exists():
+            delete_chat_chunks(str(instance.chat.identifier))
+
 
 class SkillCatalogView(APIView):
     permission_classes = (IsAuthenticated,)
@@ -152,73 +144,6 @@ class ChatSkillViewSet(ChatMixin, ModelViewSet):
         except DjangoValidationError as e:
             return Response({"valid": False, "errors": e.message_dict}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"valid": True})
-
-
-class MessageListCreateViewSet(ListCreateAPIView):
-    serializer_class = MessageSerializer
-    permission_classes = (AllowAny,)
-
-    def get_queryset(self):
-        chat_id = self.kwargs.get("chat_id")
-        user_session_id = self.request.COOKIES.get("user_session_id", "")
-        try:
-            chat = Chat.objects.get(identifier=chat_id)
-            if not user_session_id:
-                user_session_id = uuid4().hex
-                Message.objects.create(chat=chat, session_id=user_session_id, message="Hello there! We're glad you're here. How may we help you?", message_type=MessageTypeChoices.AI)
-            self.kwargs["user_session_id"] = user_session_id
-            return  Message.objects.filter(chat=chat, session_id=user_session_id).order_by("created")
-        except Chat.DoesNotExist:
-            raise Http404
-    
-    def perform_create(self, serializer):
-        chat = get_object_or_404(Chat, identifier=self.kwargs["chat_id"])
-        session_id = self.request.COOKIES.get("user_session_id") or uuid4().hex
-        serializer.instance, should_answer = receive_question(
-            chat, session_id, serializer.validated_data["message"],
-            username=serializer.validated_data.get("username", Message.ANONYMOUS),
-        )
-        self.kwargs["user_session_id"] = session_id
-        self.kwargs["task_id"] = None
-        if should_answer:
-            result = get_rag_response.delay(self.kwargs["chat_id"], session_id, serializer.instance.message)
-            self.kwargs["task_id"] = result.task_id
-
-    def list(self, request, *args, **kwargs):
-        response = super().list(request, *args, **kwargs)
-
-        if not self.request.COOKIES.get("user_session_id", None):
-            response.set_cookie("user_session_id", self.kwargs["user_session_id"], max_age=604800)
-
-        return response
-    
-    def create(self, request, *args, **kwargs):
-        response =  super().create(request, *args, **kwargs)
-
-        if response.status_code == status.HTTP_201_CREATED:
-            if not self.request.COOKIES.get("user_session_id", None):
-                response.set_cookie("user_session_id", self.kwargs["user_session_id"], max_age=604800)
-            response.data["task_id"] = self.kwargs["task_id"]
-
-        return response
-
-        
-
-
-class MessageResponseViewSet(GenericViewSet):
-    serializer_class = MessageSerializer
-    @action(methods=["GET"], detail=False, url_path="status")
-    def get_status(self, *args, **kwargs):
-        task_id = kwargs.get("task_id", None)
-        info = Progress(AsyncResult(task_id)).get_info()
-        if info["complete"] and not info["success"]:
-            logger.warning("Message task %s ended with state %s", task_id, info["state"])
-            info["result"] = "Sorry, we couldn't answer your message. Please try again later."
-
-        return Response({
-            "task_id": task_id,
-            "progress": info
-        }, status=status.HTTP_200_OK)
 
 
 class ChatBotApiView(RetrieveAPIView):
@@ -286,37 +211,6 @@ class ChatBotAnalytics(APIView):
             ).annotate(count=Count('session_id')).count()
         })
 
-class ChatToolsAddAPIView(ChatMixin, APIView):
-    permission_classes = (IsAuthenticated,)
-
-    def post(self, request, *args, **kwargs):
-        chat = request.chat
-        slug = kwargs.get("slug")
-
-        tool = get_object_or_404(AgentTool, slug=slug)
-        if tool not in chat.tools.all():
-            chat.tools.add(tool)
-            chat.save()
-            return Response({"success": True, "message": "Tool added successfully."}, status=status.HTTP_200_OK)
-        else:
-            return Response({"success": False, "message": "Tool already exists."}, status=status.HTTP_400_BAD_REQUEST)
-
-    def delete(self, request, *args, **kwargs):
-        chat = request.chat
-        slug = kwargs.get("slug")
-
-        tool = get_object_or_404(AgentTool, slug=slug)
-        chat.tools.remove(tool)
-        chat.save()
-
-        if tool.tool_type == AgentTool.ToolTypeChoices.RAG:
-            # Avoid bulk_delete to ensure post_delete signals are sent
-            for resource in Resource.objects.filter(chat=chat):
-                resource.delete()
-            delete_chat_chunks(str(chat.identifier))
-        
-        return Response({"success": True, "message": "Tool removed successfully."}, status=status.HTTP_200_OK)
-
 class WidgetPreferenceViewSet(ReadOnlyModelViewSet):
     serializer_class = WidgetPreferenceSerializer
     permission_classes = (IsAuthenticated,)
@@ -365,6 +259,7 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
             .annotate(waiting=Exists(waiting)).order_by("-created").select_related('chat')
         )
     
+    # Only dashboards from before the live inbox (/rag/agent/) read this; remove it once that release is out.
     @action(detail=False, methods=["GET"], url_path=r"(?P<bot_slug>[^/.]+)/(?P<session_id>[^/.]+)")
     def message_by_session(self, request, *args, **kwargs):
         bot_slug = kwargs.get("bot_slug")

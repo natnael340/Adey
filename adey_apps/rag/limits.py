@@ -15,9 +15,7 @@ from adey_apps.users.tasks import send_usage_warning
 logger = logging.getLogger(__name__)
 
 
-def receive_question(
-    chat, session_id: str, text: str, username=Message.ANONYMOUS, *, client_id=None
-) -> tuple[Message, bool]:
+def receive_question(chat, session_id: str, text: str, *, client_id=None) -> tuple[Message, bool]:
     """Return the saved message and whether the assistant should answer."""
     with transaction.atomic():
         # Serialize requests across the owner's bots, without locking the shared plan.
@@ -29,12 +27,12 @@ def receive_question(
         visitor = {"chat": chat, "session_id": session_id, "message_type": MessageTypeChoices.HUMAN}
         if client_id:
             question, created = Message.objects.select_for_update().get_or_create(
-                **visitor, client_id=client_id, defaults={"message": text, "username": username, "delivery": "processing"}
+                **visitor, client_id=client_id, defaults={"message": text, "delivery": "processing"}
             )
             if not created and not reclaim(question, text):
                 return question, False
         else:
-            question = Message.objects.create(**visitor, message=text, username=username)
+            question = Message.objects.create(**visitor, message=text)
             created = True
 
         month_start = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
