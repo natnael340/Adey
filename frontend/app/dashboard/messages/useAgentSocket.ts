@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getSession } from "next-auth/react";
 import useWebSocket from "react-use-websocket";
-import { browserWorkspace } from "@/app/components/workspace";
+import { pageWorkspace } from "@/app/components/workspace";
 import {
   AuthenticatedUserSession,
   ConversationRef,
@@ -62,7 +62,7 @@ export default function useAgentSocket(
         // no token can be a brief hiccup, so close and let the reconnect try again
         if (token)
           sendJsonMessage(
-            { type: "login", token, workspace: browserWorkspace() },
+            { type: "login", token, workspace: pageWorkspace },
             false
           );
         else getWebSocket()?.close();

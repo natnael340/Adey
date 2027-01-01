@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import {
   browserWorkspace,
   currentWorkspace,
+  pageWorkspace,
   selectWorkspace,
 } from "@/app/components/workspace";
 import WorkspaceNameDialog from "@/app/dashboard/components/WorkspaceNameDialog";
@@ -73,6 +74,11 @@ export function DashboardSidebar({
     if (!workspaces) return;
     if (selectedWorkspace && !currentWorkspace(workspaces, selectedWorkspace)) {
       selectWorkspace();
+      return;
+    }
+    // Signing in opens the dashboard without a page load, so the value read earlier can be out of date.
+    if (pageWorkspace !== selectedWorkspace) {
+      window.location.reload();
       return;
     }
     // another tab switched: this one must not write to the newly chosen workspace

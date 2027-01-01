@@ -15,7 +15,7 @@ import {
   SessionMessageType,
   WorkspaceType,
 } from "../types/types";
-import { browserWorkspace } from "./workspace";
+import { pageWorkspace } from "./workspace";
 
 const BASE_URL = `${process.env.NEXT_PUBLIC_BACKEND_PROTOCOL}://${process.env.NEXT_PUBLIC_BACKEND_DOMAIN}`;
 
@@ -27,7 +27,7 @@ class Api {
   private token: string;
   private axios: AxiosInstance;
 
-  constructor(token: string, workspace = browserWorkspace()) {
+  constructor(token: string, workspace = pageWorkspace) {
     this.token = token;
     this.axios = Axios.create({
       baseURL: `${BASE_URL}/api/v1/`,

@@ -7,6 +7,9 @@ export const browserWorkspace = (): string | undefined =>
     ? undefined
     : document.cookie.match(`(?:^|; )${WORKSPACE_COOKIE}=([^;]+)`)?.[1];
 
+// Read once, so a page keeps its workspace when another tab switches.
+export const pageWorkspace = browserWorkspace();
+
 export const selectWorkspace = (identifier?: string) => {
   document.cookie = `${WORKSPACE_COOKIE}=${identifier ?? ""}; path=/; max-age=${
     identifier ? 31536000 : 0
