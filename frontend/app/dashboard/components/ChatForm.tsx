@@ -3,7 +3,8 @@
 import { ChatFormType } from "@/app/types/types";
 import { motion } from "framer-motion";
 import React from "react";
-import { X, Camera } from "lucide-react";
+import { isAxiosError } from "axios";
+import { Camera } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { useForm, Controller } from "react-hook-form";
 import {
@@ -15,6 +16,14 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -26,14 +35,43 @@ type PropTypes = {
 };
 
 const ChatFormSchema = z.object({
-  botName: z.string().min(2, "Enter a name for your bot"),
-  assistantName: z.string().min(2, "Enter the assistant's name"),
+  botName: z.string().trim().min(2, "Enter a name for your bot"),
+  assistantName: z.string().trim().min(2, "Enter the assistant's name"),
   characters: z.string().optional(),
   role: z.string().optional(),
-  businessName: z.string().optional(),
-  urls: z.string().optional(),
-  description: z.string().optional(),
+  businessName: z.string().trim().min(1, "Enter your business name"),
+  urls: z.string().transform((value, ctx) => {
+    const urls = new Set<string>();
+    if (!value.trim()) return [];
+    for (const entry of value.split(/,\s+|,(?=https?:\/\/)/i)) {
+      const address = entry.trim();
+      try {
+        const url = new URL(address);
+        if (!/^https?:\/\//i.test(address) || /\s/.test(address) || url.username || url.password) {
+          throw new Error();
+        }
+        if (["/", "/*"].includes(url.pathname) && !url.search && !url.hash) {
+          // The socket checks the origin and the live widget matches the full page URL.
+          urls.add(url.origin + "/");
+          urls.add(url.origin + "/*");
+        } else {
+          urls.add(address);
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Enter site addresses like https://example.com/ separated by commas.",
+        });
+        return z.NEVER;
+      }
+    }
+    return Array.from(urls);
+  }),
+  description: z.string().trim().min(1, "Enter your business description"),
   avatar: z.string().optional(),
+  greeting: z.string().trim().min(1, "Enter a greeting"),
+  language: z.string(),
+  position: z.string(),
 });
 type ChatFormValues = z.infer<typeof ChatFormSchema>;
 
@@ -43,38 +81,65 @@ const ChatForm = ({
   edit,
   toggleFormOpen,
 }: PropTypes) => {
-  // const fileInputRef = useRef<HTMLInputElement>(null);
-  // const [canSave, setCanSave] = useState(false);
   const {
     register,
     handleSubmit,
     control,
     setValue,
-    formState: { errors, isValid },
-  } = useForm<ChatFormValues>({
+    setError,
+    clearErrors,
+    trigger,
+    formState: { errors, isValid, isSubmitting },
+  } = useForm<z.input<typeof ChatFormSchema>, unknown, ChatFormValues>({
     resolver: zodResolver(ChatFormSchema),
     mode: "onChange",
   });
 
-  const onSubmit = (data: ChatFormValues) => {
-    CreateChatBot({
-      name: data.botName,
-      assistant_name: data.assistantName,
-      assistant_role: data.role ?? "",
-      assistant_characters: data.characters
-        ? data.characters.split(",").map((char) => char.trim())
-        : [],
-      business_name: data.businessName ?? "",
-      allowed_urls: data.urls
-        ? data.urls.split(",").map((url) => url.trim())
-        : [],
-      business_description: data.description ?? "",
-      assistant_picture_data: data.avatar ?? "",
-    });
+  const urlError = errors.urls?.message ?? errors.root?.urls?.message;
+
+  const onSubmit = async (data: ChatFormValues) => {
+    try {
+      await CreateChatBot({
+        name: data.botName,
+        assistant_name: data.assistantName,
+        assistant_role: data.role ?? "",
+        assistant_characters: data.characters
+          ? data.characters.split(",").map((char) => char.trim())
+          : [],
+        business_name: data.businessName,
+        allowed_urls: data.urls,
+        business_description: data.description,
+        assistant_picture_data: data.avatar ?? "",
+        intro_text: data.greeting,
+        widget_language: data.language,
+        widget_position: data.position,
+      });
+    } catch (error) {
+      const response = isAxiosError(error) ? error.response : undefined;
+      if (response?.data?.allowed_urls) {
+        setError("root.urls", {
+          message: "Check each website address, including https:// and the domain.",
+        });
+        return;
+      }
+      setError("root", {
+        message: response?.status === 403
+          ? "You do not have permission to save this bot. Check your account."
+          : response?.status === 400
+            ? "Check your bot name, website addresses and image, then try again."
+            : "Could not save your bot. Check your connection and try again.",
+      });
+    }
   };
 
   return (
-    <DialogContent className="max-w-xl p-0 overflow-hidden">
+    <DialogContent
+      className="max-w-xl max-h-[90vh] p-0 overflow-y-auto"
+      onOpenAutoFocus={() => {
+        clearErrors("root");
+        if (edit) void trigger();
+      }}
+    >
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -91,6 +156,11 @@ const ChatForm = ({
         </DialogHeader>
         <form
           onSubmit={handleSubmit(onSubmit)}
+          onChange={() => {
+            if (!errors.root) return;
+            clearErrors("root");
+            void trigger(); // setError left isValid false, and the picture input does not recheck it
+          }}
           className="p-6 space-y-5 bg-white"
         >
           <div className="flex items-center space-x-4">
@@ -129,7 +199,7 @@ const ChatForm = ({
               }}
             />
             <div className="flex-1">
-              <Label htmlFor="botName">Bot Name</Label>
+              <Label htmlFor="botName">Bot Name (required)</Label>
               <Input
                 id="botName"
                 defaultValue={chatForm.name ?? ""}
@@ -137,7 +207,7 @@ const ChatForm = ({
                 className="focus:border-[#F9E8A0]"
               />
               {errors.botName && (
-                <p className="text-red-500 text-sm mt-1">
+                <p role="alert" className="text-sm text-red-700">
                   {errors.botName.message}
                 </p>
               )}
@@ -146,7 +216,7 @@ const ChatForm = ({
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="assistantName">Assistant Name</Label>
+              <Label htmlFor="assistantName">Assistant Name (required)</Label>
               <Input
                 id="assistantName"
                 defaultValue={chatForm.assistant_name ?? ""}
@@ -154,7 +224,7 @@ const ChatForm = ({
                 className="focus:border-[#F9E8A0]"
               />
               {errors.assistantName && (
-                <p className="text-red-500 text-sm mt-1">
+                <p role="alert" className="text-sm text-red-700">
                   {errors.assistantName.message}
                 </p>
               )}
@@ -182,13 +252,14 @@ const ChatForm = ({
               />
             </div>
             <div>
-              <Label htmlFor="businessName">Business Name</Label>
+              <Label htmlFor="businessName">Business Name (required)</Label>
               <Input
                 id="businessName"
                 defaultValue={chatForm.business_name ?? ""}
                 {...register("businessName")}
                 className="focus:border-[#F9E8A0]"
               />
+              {errors.businessName && <p role="alert" className="text-sm text-red-700">{errors.businessName.message}</p>}
             </div>
           </div>
 
@@ -197,14 +268,15 @@ const ChatForm = ({
             <Input
               id="urls"
               defaultValue={chatForm.allowed_urls?.join(", ") ?? ""}
-              placeholder="Comma-separated links"
+              placeholder="https://example.com/"
               {...register("urls")}
               className="focus:border-[#F9E8A0]"
             />
+            {urlError && <p role="alert" className="text-sm text-red-700">{urlError}</p>}
           </div>
 
           <div>
-            <Label htmlFor="description">Business Description</Label>
+            <Label htmlFor="description">Business Description (required)</Label>
             <Textarea
               id="description"
               defaultValue={chatForm.business_description ?? ""}
@@ -212,15 +284,80 @@ const ChatForm = ({
               {...register("description")}
               className="focus:border-[#F9E8A0]"
             />
+            {errors.description && <p role="alert" className="text-sm text-red-700">{errors.description.message}</p>}
           </div>
 
+          <div>
+            <Label htmlFor="greeting">Greeting</Label>
+            <Textarea
+              id="greeting"
+              defaultValue={chatForm.intro_text}
+              rows={2}
+              {...register("greeting")}
+              className="focus:border-[#F9E8A0]"
+            />
+            {errors.greeting && (
+              <p role="alert" className="text-sm text-red-700">
+                {errors.greeting.message}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Controller
+              name="language"
+              control={control}
+              defaultValue={chatForm.widget_language}
+              render={({ field }) => (
+                <div>
+                  <Label htmlFor="language">Widget Language</Label>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="language">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(WIDGET_LANGUAGES).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            />
+            <Controller
+              name="position"
+              control={control}
+              defaultValue={chatForm.widget_position}
+              render={({ field }) => (
+                <div>
+                  <Label htmlFor="position">Widget Position</Label>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="position">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(WIDGET_POSITIONS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            />
+          </div>
+
+          {errors.root?.message && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
           <DialogFooter className="flex justify-end space-x-3">
             <Button type="button" variant="secondary" onClick={toggleFormOpen}>
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={!isValid}
+              disabled={(!isValid && !errors.root) || isSubmitting}
               className="bg-[#F9E8A0] hover:bg-[#FEF8D6] text-black disabled:opacity-50"
             >
               {edit ? "Update" : "Create"} Bot

@@ -1,17 +1,21 @@
-from collections.abc import Iterable
-from django.db import models
+from django.db import models, transaction
+from django.db.models.functions import Now
 from django.core.exceptions import ValidationError
 from django.contrib.postgres.fields import ArrayField
 from django.template.defaultfilters import slugify
 from uuid import uuid4
 from jsonschema import validate
 from adey_apps.adey_commons.models import BaseModel
+from adey_apps.rag.skills.base import validate_skill_config
 from adey_apps.rag.constants import WIDGET_PREFERENCE_SCHEMA
+from adey_apps.rag.fields import EncryptedJSONField
 
 # Create your models here.
 class MessageTypeChoices(models.TextChoices):
     AI = "AI", "AI"
     HUMAN = "HUMAN", "HUMAN"
+    AGENT = "AGENT", "AGENT"
+    SYSTEM = "SYSTEM", "SYSTEM"
 
 
 class Resource(BaseModel):
@@ -29,6 +33,10 @@ class Resource(BaseModel):
     document = models.FileField()
     document_type = models.CharField(max_length=5, choices=DocumentTypeChoices.choices, default=DocumentTypeChoices.TXT)
     chat = models.ForeignKey(to="rag.Chat", on_delete=models.CASCADE)
+    is_internal = models.BooleanField("Internal", default=False)
+    internal_hint = models.CharField(max_length=100, blank=True, default="", editable=False)
+    # Indexed passages carry the version of the file they came from; retrieval ignores any other version.
+    version = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:
         constraints = [
@@ -38,10 +46,17 @@ class Resource(BaseModel):
         ]
 
 
+    @transaction.atomic
     def save(self, **kwargs) -> None:
         if not self.slug:
             self.slug = slugify(self.name)
-        return super().save(**kwargs)
+        replaced = self.document and not self.document._committed
+        if replaced:
+            self.version = uuid4()
+        super().save(**kwargs)
+        # Keep the history cutoff even if this file is subsequently deleted.
+        if self.is_internal or replaced:
+            Chat.objects.filter(pk=self.chat_id).update(updated=Now())
     
     
     def __str__(self) -> str:
@@ -64,6 +79,17 @@ class Chat(BaseModel):
         READY = "ready", "READY"
         FINISHED = "finished", "FINISHED"
         FAILED = "failed", "FAILED"
+
+    class WidgetLanguageChoices(models.TextChoices):
+        ENGLISH = "en", "English"
+        AMHARIC = "am", "አማርኛ"
+        ARABIC = "ar", "العربية"
+        SPANISH = "es", "Español"
+        FRENCH = "fr", "Français"
+
+    class WidgetPositionChoices(models.TextChoices):
+        RIGHT = "right", "Bottom right"
+        LEFT = "left", "Bottom left"
     
     identifier = models.UUIDField(
         "Identifier", unique=True, db_index=True, editable=False, default=uuid4
@@ -83,7 +109,8 @@ class Chat(BaseModel):
     widget_preference = models.ForeignKey(
         to="rag.WidgetPreference", on_delete=models.SET_NULL, blank=True, null=True
     )
-    tools = models.ManyToManyField("rag.AgentTool", blank=True)
+    widget_language = models.CharField(max_length=5, choices=WidgetLanguageChoices.choices, default=WidgetLanguageChoices.ENGLISH)
+    widget_position = models.CharField(max_length=5, choices=WidgetPositionChoices.choices, default=WidgetPositionChoices.RIGHT)
 
     class Meta:
         constraints = [
@@ -109,6 +136,18 @@ class Message(BaseModel):
     message_type = models.CharField("Message type", choices=MessageTypeChoices.choices, default=MessageTypeChoices.AI)
     chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
     seen = models.BooleanField(default=False) 
+    unanswered = models.BooleanField(default=False)
+    client_id = models.CharField(max_length=64, null=True, blank=True)
+    sources = models.JSONField(default=list, blank=True)
+    delivery = models.CharField(max_length=12, default="", blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["chat", "session_id", "client_id", "message_type"], name="unique_widget_turn_sender",
+                condition=models.Q(client_id__isnull=False),
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.username} - {self.session_id}"
@@ -143,28 +182,26 @@ class WidgetPreference(BaseModel):
         return self.name
 
 
-class AgentTool(BaseModel):
-    class ToolTypeChoices(models.TextChoices):
-        RAG = "rag", "Retrieval Augmented Generation"
-        API = "api", "API Call"
-        APS = "aps", "Appointment Scheduler"
+class ChatSkill(BaseModel):
+    chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
+    key = models.CharField(max_length=128)
+    config = EncryptedJSONField(default=dict)
+    is_active = models.BooleanField(default=True)
 
-    name = models.CharField(max_length=256)
-    slug = models.SlugField(max_length=300, blank=True)
-    description = models.TextField(blank=True)
-    tool_type = models.CharField(max_length=3, choices=ToolTypeChoices.choices, default=ToolTypeChoices.RAG)
-    tool_path = models.CharField(max_length=256, blank=True)
-    is_active = models.BooleanField(default=False)
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("chat", "key"), name="unique_together_chat_and_skill_key")
+        ]
 
-    def _check_tool_path(self):
-        if self.is_active and not self.tool_path:
-            raise ValidationError("Tool path is required when the tool is active.")
+    def clean(self):
+        try:
+            validate_skill_config(self.key, self.config)
+        except ValidationError as e:
+            # non-field errors: the admin form has no config input to attach them to
+            raise ValidationError([f"{field}: {msg}" for field, msgs in e.message_dict.items() for msg in msgs])
 
-    def save(self, **kwargs) -> None:
-        self._check_tool_path()
-        if not self.slug:
-            self.slug = slugify(self.name)
-        return super().save(**kwargs)
+    def __str__(self) -> str:
+        return f"{self.chat} - {self.key}"
 
 
 class HumanHandOff(BaseModel):
@@ -181,3 +218,28 @@ class HumanHandOff(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.bot.slug} - {self.session_id} - {self.is_handoff}"
+
+
+class PersonRequestReason(models.TextChoices):
+    LIMIT_REACHED = "limit_reached", "Monthly limit reached"
+    REQUESTED = "human_request", "Asked for a person"
+    ANGRY = "angry", "Angry"
+    REPEATED_FAILURE = "repeated_failure", "Repeated failure"
+
+
+class PersonRequest(BaseModel):
+    """A customer waiting for a person. The row exists only until someone takes over."""
+
+    chat = models.ForeignKey(to=Chat, on_delete=models.CASCADE)
+    session_id = models.CharField("Session ID", max_length=256)
+    reason = models.CharField(max_length=32, choices=PersonRequestReason.choices)
+    contact = models.TextField(blank=True)
+    alerted_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("chat", "session_id"), name="unique_together_chat_and_waiting_session")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.chat} - {self.session_id} - {self.reason}"

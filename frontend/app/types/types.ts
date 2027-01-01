@@ -20,9 +20,10 @@ export type ChatType = {
   status: string;
 };
 
-export type ToolType = {
-  name: string;
-  slug: string;
+export type WidgetSettingsType = {
+  intro_text: string;
+  widget_language: string;
+  widget_position: string;
 };
 
 export type ChatDetailType = {
@@ -40,9 +41,8 @@ export type ChatDetailType = {
   resources: ResourceType[] | [];
   allowed_urls: string[] | [];
   status: string;
-  tools: ToolType[] | [];
   preference: ThemeType | null;
-};
+} & WidgetSettingsType;
 
 export type ChatFormType = {
   name: string;
@@ -53,11 +53,12 @@ export type ChatFormType = {
   business_name: string;
   business_description: string;
   allowed_urls: string[];
-};
+} & WidgetSettingsType;
 
 export type ResourceFormType = {
   name: string;
   document: string | File;
+  is_internal?: boolean;
 };
 
 export type ResourceType = {
@@ -65,6 +66,8 @@ export type ResourceType = {
   slug: string;
   document: string;
   document_type: string;
+  is_internal: boolean;
+  internal_hint: string;
 };
 export type ResourceDataTypeWithPagination = {
   count: number;
@@ -107,6 +110,7 @@ export type ProfileType = {
 export type MessageType = {
   message: string;
   message_type: string;
+  sender?: string;
   seen: boolean;
 };
 
@@ -122,6 +126,7 @@ export type UserMessageType = {
     assistant_name?: string;
     assistant_picture_url?: string;
   };
+  waiting: boolean;
 };
 
 export type UserMessageDataWithPagination = {
@@ -160,22 +165,6 @@ export type DashboardDataType = {
   total_sessions_count: number;
   message_statistics: DashboardMessageType[];
   chat_statistics: DashboardChatBotType[];
-};
-
-export type PlanResponseType = {
-  status: string;
-  status_update_time: string;
-  id: string;
-  plan_id: string;
-  start_time: string;
-  quantity: string;
-  create_time: string;
-  plan_overridden: boolean;
-  links: {
-    href: string;
-    rel: string;
-    method: string;
-  }[];
 };
 
 export type GenericResponseType = {
@@ -223,32 +212,6 @@ export type ThemeType = {
   preferences: PreferenceType;
 };
 
-export type MessageFlag = "HUMAN" | "AI" | "SYSTEM";
-
-export interface SessionListMessageType {
-  username: string;
-  message: string;
-  message_type: MessageFlag;
-  session_id: string;
-  chat: ChatDetailType;
-  created: string;
-}
-
-export interface ConversationMessage {
-  username: string;
-  message: string;
-  message_type: MessageType;
-  created: string;
-  session_id: string;
-}
-
-export type SessionListMessages = {
-  count: number;
-  next: string;
-  previous: MessageFlag;
-  results: SessionListMessageType[];
-};
-
 export type AuthErrorMessage = {
   messages: string[];
   code?: string;
@@ -262,6 +225,18 @@ export type ResponseErrorType = {
 export type UserType = {
   email: string;
   is_verified: boolean;
+};
+
+export type SessionMessageType = {
+  id: number;
+  message: string;
+  message_type: "AI" | "HUMAN" | "AGENT" | "SYSTEM";
+  created: string;
+};
+
+export type ConversationRef = {
+  botSlug: string;
+  sessionId: string;
 };
 
 export type HandoffType = {

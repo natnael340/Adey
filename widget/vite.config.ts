@@ -1,16 +1,12 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+import { version } from "./package.json";
 
-// https://vitejs.dev/config/
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(version) },
   build: {
-    target: "es2015",
-    assetsInlineLimit: 0,
-    rollupOptions: {
-      output: {
-        manualChunks: undefined,
-      },
-    },
+    target: "es2020",
+    // one classic script: works from any <script> tag, with or without type="module"
+    lib: { entry: "src/main.tsx", formats: ["iife"], name: "AdeyWidget", fileName: () => "index.js" },
   },
-  plugins: [react()],
+  test: { environment: "jsdom" },
 });

@@ -5,7 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 import pytest
 from rest_framework.exceptions import ValidationError
 from adey_apps.rag.models import Resource
-from adey_apps.rag.serializers import ChatCreateSerializer, ResourceSerializer
+from adey_apps.rag.serializers import ChatDetailSerializer, ChatCreateSerializer, ResourceSerializer
 from adey_apps.rag.tests.conftest import CHAT_DATA
 
 pytestmark = pytest.mark.django_db
@@ -21,9 +21,12 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "assistant_characters",
     "assistant_role",
     "allowed_urls",
+    "intro_text",
+    "widget_language",
+    "widget_position",
 ]
 
-RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type')
+RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint')
 RESOURCE_SERIALIZER_DATA = {
     'name': 'Test Resource',
     'slug': 'test-resource',
@@ -61,6 +64,16 @@ def test_chat_create_serializer_create_chat_instance_for_correct_data(rf, user):
     assert instance.business_description == CHAT_DATA["business_description"]
     assert all(character.name in CHAT_DATA["assistant_characters"] for character in instance.assistant_characters.all())
     
+
+@pytest.mark.parametrize("picture", [{"assistant_picture_data": ""}, {}])
+def test_chat_create_serializer_allows_missing_picture(rf, user, picture):
+    request = rf.get("/")
+    request.user = user
+    data = {k: v for k, v in CHAT_DATA.items() if k != "assistant_picture_data"} | picture
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert serializer.is_valid(), serializer.errors
+    assert not serializer.save().assistant_picture
+
 
 def test_resource_serializer_has_correct_fields():
     assert set(ResourceSerializer.Meta.fields) == set(RESOURCE_SERIALIZER_FIELDS), (
@@ -154,7 +167,7 @@ def test_resource_serializer_create_instance_correctly(rf, chat_factory, user_wi
     
     assert resource.name == RESOURCE_SERIALIZER_DATA['name']
     assert resource.slug == RESOURCE_SERIALIZER_DATA['slug']
-    assert resource.document.read().decode("utf-8") == RESOURCE_SERIALIZER_DATA["document"]
+    assert resource.document.open().read().decode("utf-8") == RESOURCE_SERIALIZER_DATA["document"]
     assert resource.document_type == RESOURCE_SERIALIZER_DATA['document_type']
 
     chat.refresh_from_db()
@@ -193,3 +206,16 @@ def test_resource_serializer_rejects_invalid_json(setup_resource_serializer_data
 
     assert not serializer.is_valid()
     assert "Invalid JSON file." in str(serializer.errors["document"])
+
+
+def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):
+    request = rf.get("/")
+    request.user = user
+    data = CHAT_DATA | {"widget_language": "xx", "widget_position": "middle", "intro_text": ""}
+    serializer = ChatCreateSerializer(data=data, context={"request": request})
+    assert not serializer.is_valid()
+    assert set(serializer.errors) == {"widget_language", "widget_position", "intro_text"}
+
+
+def test_bot_page_from_before_the_release_still_gets_a_tools_list(chat):
+    assert ChatDetailSerializer(chat).data["tools"] == []

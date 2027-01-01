@@ -1,5 +1,4 @@
 import base64
-import urllib.parse
 from datetime import timedelta
 
 import hashlib
@@ -11,8 +10,6 @@ from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.timesince import timeuntil
-from django.contrib.sites.shortcuts import get_current_site
-from django.urls import reverse
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 
 from adey_apps.users.tokens import account_activation_token
@@ -95,6 +92,22 @@ def send_pwd_email(to_email: str, url: str) -> None:
             to_email,
         ],
         html_message=email_body,
+    )
+
+
+def send_person_email(to_email: str, url: str, body: str) -> None:
+    context = {
+        "email_verification_url": url,
+        "title": "A customer is waiting for a person",
+        "body": body,
+        "btn_txt": "Open the conversation",
+    }
+    send_mail(
+        context["title"],
+        render_to_string("email_template.txt", context),
+        settings.DEFAULT_FROM_EMAIL,
+        [to_email],
+        html_message=render_to_string("email_template.html", context),
     )
 
 

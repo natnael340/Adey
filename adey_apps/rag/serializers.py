@@ -1,19 +1,24 @@
 import json
+import logging
 import time
 import base64
-from datetime import datetime
 import magic
 
 from rest_framework import serializers
-from django.http import Http404
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db.models.functions import TruncDate
 from django.db.models import Count
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import FileExtensionValidator
 
-from adey_apps.rag.models import Chat, Resource, Message, AssistantCharacter, MessageTypeChoices, AgentTool, WidgetPreference, HumanHandOff
+from adey_apps.rag.ingest import find_internal_hint, load_resource
+from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
+from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, WidgetPreference, HumanHandOff
 from adey_apps.adey_commons.serializers import ManyToManyListField, SessionDefault, BotDefault
+
+logger = logging.getLogger(__name__)
+
 
 class AssistantCharacterSerializer(serializers.ModelSerializer):
     class Meta:
@@ -70,7 +75,7 @@ class ChatSerializer(serializers.ModelSerializer):
 
 
 class ChatCreateSerializer(serializers.ModelSerializer):
-    assistant_picture_data = serializers.CharField(write_only=True)
+    assistant_picture_data = serializers.CharField(write_only=True, required=False, allow_blank=True)
     assistant_characters = ManyToManyListField(child=serializers.CharField(), bf_name="name")
 
     class Meta:
@@ -86,11 +91,11 @@ class ChatCreateSerializer(serializers.ModelSerializer):
             'business_name', 
             'assistant_characters',
             "allowed_urls",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
 
-    def get_assistant_picture_url(self, instance):
-        return instance.assistant_picture.url
-        
     def validate_assistant_picture_data(self, value: str):
         if value and value.startswith("data:image/"):
             extension = value.split(";")[0].split("/")[1]
@@ -156,7 +161,8 @@ class ResourceSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document', "document_type")
+        fields = ('name', 'slug', 'document', "document_type", "is_internal", "internal_hint")
+        read_only_fields = ("internal_hint",)
 
     
     def create(self, validated_data):
@@ -166,11 +172,35 @@ class ResourceSerializer(serializers.ModelSerializer):
 
         validated_data["chat"] = chat
 
-        return super().create(validated_data)
+        return self.scan(super().create(validated_data))
+
+    def update(self, instance, validated_data):
+        # a multipart PUT turns a missing checkbox into False, which would silently publish the document
+        if "is_internal" not in self.initial_data:
+            validated_data.pop("is_internal", None)
+        file_changed = "document" in validated_data
+        published = instance.is_internal and not validated_data.get("is_internal", True)
+        instance = super().update(instance, validated_data)
+        if file_changed or published:
+            instance.chat.status = "ready"
+            instance.chat.save()
+        return self.scan(instance) if file_changed or "name" in validated_data else instance
+
+    def scan(self, instance):
+        try:
+            instance.internal_hint = find_internal_hint(instance, load_resource(instance))
+        except Exception:
+            # an unreadable file fails the build too, so nothing from it reaches customers
+            logger.exception("could not scan resource=%s", instance.pk)
+            instance.internal_hint = ""
+        instance.save(update_fields=["internal_hint"])
+        return instance
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
 
+        if 'document' not in attrs:
+            return attrs
         file = attrs['document']
         initial_bytes = file.read(2048)
         file.seek(0)  # reset pointer for further processing
@@ -206,29 +236,36 @@ class ResourceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document')
+        fields = ('name', 'slug', 'document', 'is_internal', 'internal_hint')
 
     def get_document(self, instance: Resource):
         return instance.document.url
 
    
 class MessageSerializer(serializers.ModelSerializer):
-    message_type = serializers.CharField(read_only=True)
+    """Customer-facing. Released widgets only know AI and HUMAN; `sender` carries the real type."""
+    message_type = serializers.SerializerMethodField()
+    sender = serializers.CharField(source="message_type", read_only=True)
+
     class Meta:
         model = Message
-        fields = ('username', 'message', 'message_type', "seen", "created")
+        fields = ("id", "username", "message", "message_type", "sender", "seen", "created", "client_id", "sources")
 
-    def get_assistant_picture_url(self, instance):
-        if instance.assistant_picture:
-            request = self.context.get("request", None)
-            if request:
-                return request.build_absolute_uri(instance.assistant_picture.url)
-            return instance.assistant_picture.url
+    def get_message_type(self, instance):
+        is_customer = instance.message_type == MessageTypeChoices.HUMAN
+        return (MessageTypeChoices.HUMAN if is_customer else MessageTypeChoices.AI).value
 
-        return ""
-    
-    def get_resources(self, instance):
-        return instance.resource_set.count()
+
+class SessionMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Message
+        fields = ("id", "message", "message_type", "created")
+        read_only_fields = fields
+
+
+class AgentReplySerializer(serializers.Serializer):
+    message = serializers.CharField()
+
 
 class MessageListSerializer(serializers.ModelSerializer):
     message_type = serializers.CharField(read_only=True)
@@ -237,10 +274,11 @@ class MessageListSerializer(serializers.ModelSerializer):
     session_id = serializers.CharField(read_only=True)
     message = serializers.CharField(read_only=True)
     chat = ChatSerializer(read_only=True)
+    waiting = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = Message
-        fields = ('username', 'message', 'message_type', "session_id", "chat", "created")
+        fields = ('username', 'message', 'message_type', "session_id", "chat", "created", "waiting")
 
 
 class MessageAnalyticsSerializer(serializers.Serializer):
@@ -292,15 +330,6 @@ class ChatBotAnalyticsSerializer(serializers.ModelSerializer):
         ).annotate(count=Count('session_id')).count()
 
 
-class AgentToolSerializer(serializers.ModelSerializer):
-    name = serializers.CharField(read_only=True)
-    slug = serializers.SlugField(read_only=True)
-
-    class Meta:
-        model = AgentTool
-        fields = ('name', 'slug')
-
-
 class WidgetPreferenceSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -314,8 +343,11 @@ class ChatDetailSerializer(serializers.ModelSerializer):
     assistant_picture_url = serializers.SerializerMethodField()
     assistant_characters = AssistantCharacterSerializer(many=True)
     resources = serializers.SerializerMethodField()
-    tools = AgentToolSerializer(many=True, read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+    tools = serializers.SerializerMethodField()  # the previous bot page crashes without it; remove after the release
+
+    def get_tools(self, obj):
+        return []
 
     class Meta:
         model = Chat
@@ -330,10 +362,13 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "assistant_characters",
             "assistant_picture_url",
             "resources",
+            "tools",
             "allowed_urls",
             "status",
-            "tools",
             "preference",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
         read_only_fields = (
             'identifier', 
@@ -348,8 +383,10 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "resources",
             "allowed_urls",
             "status",
-            "tools",
             "preference",
+            "intro_text",
+            "widget_language",
+            "widget_position",
         )
 
     def get_assistant_picture_url(self, instance):
@@ -373,21 +410,18 @@ class ChatBotSerializer(serializers.Serializer):
     allowed_urls = serializers.ListField(read_only=True)
     unread_messages_count = serializers.SerializerMethodField(read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
+    intro_text = serializers.CharField(read_only=True)
+    language = serializers.CharField(source="widget_language", read_only=True)
+    position = serializers.CharField(source="widget_position", read_only=True)
 
     class Meta:
         model = Chat
-        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference")
-        read_only_fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference")
+        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position")
+        read_only_fields = fields
 
     def get_messages(self, obj):
-        request = self.context.get('request')
-
-        if request:
-            user_session_id = request.COOKIES.get("user_session_id", "")
-
-            messages = obj.message_set.all().filter(session_id=user_session_id).order_by("created")
-            return MessageSerializer(instance=messages, many=True).data
-        return []
+        messages = obj.message_set.filter(session_id=self.context["session_id"]).order_by("created")
+        return MessageSerializer(instance=messages, many=True).data
 
     def get_unread_messages_count(self, obj):
         return len(list(filter(lambda message: not message["seen"], self.get_messages(obj))))
@@ -409,3 +443,66 @@ class HumanHandOffSerializer(serializers.ModelSerializer):
     class Meta:
         model = HumanHandOff
         fields = ("session_id", "bot", "is_handoff")
+
+SECRET_MASK = "••••"
+
+
+def secret_fields(key: str) -> set[str]:
+    skill = SkillRegistry.get(key)
+    properties = skill.config_schema().get("properties", {}) if skill else {}
+    return {name for name, prop in properties.items() if prop.get("format") == "password"}
+
+
+def mask_secret(value: str) -> str:
+    return SECRET_MASK + value[-4:] if len(value) > 8 else SECRET_MASK
+
+
+def merge_config(key: str, stored: dict, incoming: dict) -> dict:
+    """Changed fields over the stored config; a secret sent back masked keeps its stored value."""
+    merged = {**stored, **incoming}
+    for name in secret_fields(key) & stored.keys():
+        if merged[name] == mask_secret(stored[name]):
+            merged[name] = stored[name]
+    return merged
+
+
+class SkillCatalogSerializer(serializers.Serializer):
+    key = serializers.CharField()
+    description = serializers.CharField()
+    default = serializers.BooleanField()
+    config_schema = serializers.JSONField()
+
+
+class ChatSkillSerializer(serializers.ModelSerializer):
+    config = serializers.JSONField(required=False)
+
+    class Meta:
+        model = ChatSkill
+        fields = ("id", "key", "is_active", "config")
+
+    def validate_key(self, value):
+        if self.instance and value != self.instance.key:
+            raise serializers.ValidationError("The skill of an enrollment can't be changed.")
+        return value
+
+    def validate(self, attrs):
+        key = self.instance.key if self.instance else attrs["key"]
+        if self.instance is None and ChatSkill.objects.filter(chat=self.context["request"].chat, key=key).exists():
+            raise serializers.ValidationError({"key": ["This skill is already enrolled."]})
+        if self.instance is None or "config" in attrs:
+            config = merge_config(key, self.instance.config if self.instance else {}, attrs.get("config") or {})
+            try:
+                validate_skill_config(key, config)
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(e.message_dict)
+            attrs["config"] = config
+        return attrs
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        secrets = secret_fields(instance.key)
+        data["config"] = {
+            name: mask_secret(value) if name in secrets and isinstance(value, str) else value
+            for name, value in instance.config.items()
+        }
+        return data

@@ -5,6 +5,7 @@ import { Context } from "./ChatDetailContext";
 import { ChatFormType, ChatDetailType } from "@/app/types/types";
 import ChatForm from "../../components/ChatForm";
 import Api from "@/app/components/Api";
+import { DEFAULT_WIDGET_SETTINGS } from "@/app/constants/consts";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +20,7 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import Link from "next/link";
 
 const ChatDetail = () => {
-  let { api, bot, identifier, setBot, toggleFormOpen } = useContext(Context);
+  let { api, bot, identifier, setBot } = useContext(Context);
   const [chatForm, setChatForm] = useState<ChatFormType>({
     name: "",
     assistant_picture_data: null,
@@ -29,19 +30,10 @@ const ChatDetail = () => {
     business_description: "",
     business_name: "",
     allowed_urls: [],
+    ...DEFAULT_WIDGET_SETTINGS,
   });
-  const [_chatForm, _setChatForm] = useState<ChatFormType>({
-    name: "",
-    assistant_picture_data: null,
-    assistant_characters: [],
-    assistant_name: "",
-    assistant_role: "",
-    business_description: "",
-    business_name: "",
-    allowed_urls: [],
-  });
-  const [loading, setLoading] = useState<boolean>(true);
   const [openModal, setOpenModal] = useState<boolean>(false);
+  const [error, setError] = useState("");
   const [isBuilding, setIsBuilding] = useState<boolean>(false);
 
   const initiateChatBotForm = (data: ChatDetailType) => {
@@ -56,44 +48,27 @@ const ChatDetail = () => {
       business_name: data.business_name,
       name: data.name,
       allowed_urls: data.allowed_urls,
+      intro_text: data.intro_text,
+      widget_language: data.widget_language,
+      widget_position: data.widget_position,
     };
     setChatForm(form);
-    _setChatForm(form);
   };
 
   const fetchChatBot = async (_api: Api) => {
     try {
       const data = await _api.get_chatbot(identifier);
       setBot(data);
-      const form = {
-        assistant_name: data.assistant_name,
-        assistant_characters: data.assistant_characters.map(
-          (character) => character.name
-        ),
-        assistant_picture_data: data.assistant_picture_url,
-        assistant_role: data.assistant_role,
-        business_description: data.business_description,
-        business_name: data.business_name,
-        name: data.name,
-        allowed_urls: data.allowed_urls,
-      };
-      setChatForm(form);
-      _setChatForm(form);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
+      setError("");
+    } catch {
+      setError("Could not refresh the bot. Reload to see the latest settings.");
     }
   };
 
   const UpdateChatForm = async (data: ChatFormType) => {
     if (api) {
-      try {
-        await api.update_chatbot(identifier, data, chatForm);
-        await fetchChatBot(api);
-      } catch (error) {
-        console.error(error);
-      }
+      await api.update_chatbot(identifier, data, chatForm);
+      await fetchChatBot(api);
     }
   };
 
@@ -103,8 +78,8 @@ const ChatDetail = () => {
       try {
         await api.build_chatbot(identifier);
         fetchChatBot(api);
-      } catch (error) {
-        console.error(error);
+      } catch {
+        setError("Could not build your bot. Check its resources and try again.");
       } finally {
         setIsBuilding(false);
       }
@@ -113,7 +88,7 @@ const ChatDetail = () => {
 
   useEffect(() => {
     initiateChatBotForm(bot);
-  }, []);
+  }, [bot]);
 
   const getStatusConfig = (status: string) => {
     switch (status) {
@@ -246,6 +221,7 @@ const ChatDetail = () => {
           </div>
         )}
 
+        {error && <p role="alert" className="p-4 text-red-700">{error}</p>}
         {/* Actions */}
         <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
           <DialogTrigger asChild>

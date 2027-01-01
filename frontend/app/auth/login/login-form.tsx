@@ -26,6 +26,7 @@ import GoogleIcon from "@/app/components/ui/icons/google-icon";
 export function LoginForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const verifySent = searchParams?.get("verify") === "sent";
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<AuthErrorMessage | null>(() =>
@@ -69,6 +70,21 @@ export function LoginForm() {
       </div>
 
       <form className="grid gap-6" onSubmit={onSubmit}>
+        {verifySent && !error && (
+          <FormMessage
+            tone="success"
+            messages={[
+              "Your account is almost ready. We've sent a confirmation link to your email, and once it's confirmed you can sign in here.",
+            ]}
+          >
+            <p>
+              Didn&apos;t get it?{" "}
+              <Button variant="link" href="/auth/email/verify">
+                Send it again
+              </Button>
+            </p>
+          </FormMessage>
+        )}
         <FormMessage messages={error?.messages ?? []}>
           {error?.code === "unverified_account" && (
             <p>

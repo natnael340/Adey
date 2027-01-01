@@ -1,32 +1,27 @@
 from uuid import uuid4
-import os
 
-from django.utils import timezone
-from django.http import Http404
-from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.db.models import Max
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from rest_framework.viewsets import ModelViewSet, GenericViewSet, ReadOnlyModelViewSet
 from rest_framework.views import APIView
-from rest_framework.mixins import ListModelMixin, CreateModelMixin, UpdateModelMixin
-from rest_framework.generics import ListCreateAPIView, CreateAPIView, RetrieveAPIView, UpdateAPIView, GenericAPIView
-from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.mixins import ListModelMixin, CreateModelMixin
+from rest_framework.generics import CreateAPIView, RetrieveAPIView, UpdateAPIView
+from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from django_filters import rest_framework as filters
 
-from celery.result import AsyncResult
-from celery_progress.backend import Progress
-
 from adey_apps.rag.filters import MessageFilter
+from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.serializers import (
     ChatSerializer, 
     ChatCreateSerializer, 
-    MessageSerializer, 
     ResourceSerializer, 
     ChatBotSerializer,
     MessageAnalyticsSerializer,
@@ -35,26 +30,31 @@ from adey_apps.rag.serializers import (
     MessageListSerializer,
     WidgetPreferenceSerializer,
     HumanHandOffSerializer,
+    SessionMessageSerializer,
+    AgentReplySerializer,
+    SkillCatalogSerializer,
+    ChatSkillSerializer,
+    merge_config,
 )
+from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_handoff
 from adey_apps.rag.mixins import ChatMixin
-from adey_apps.rag.db import delete_chat_chunks, delete_vector_collection
+from adey_apps.rag.db import delete_chat_chunks
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import (
     Chat, 
+    ChatSkill,
     Resource, 
     Message, 
     MessageTypeChoices, 
-    AgentTool, 
     WidgetPreference,
     HumanHandOff,
+    PersonRequest,
 )
-from adey_apps.rag.tasks import get_rag_response
-from adey_apps.rag.utils import Url
+from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
 
-# Create your views here.
 
 class ChatViewSet(ReadOnlyModelViewSet):
     permission_classes = (IsAuthenticated,)
@@ -98,71 +98,52 @@ class ResourceViewSet(ChatMixin, ModelViewSet):
         Filter Resource with chat's slug and chat author.
         """
         return Resource.objects.filter(chat=self.request.chat)
-       
 
-class MessageListCreateViewSet(ListCreateAPIView):
-    serializer_class = MessageSerializer
-    permission_classes = (AllowAny,)
+    def perform_destroy(self, instance):
+        super().perform_destroy(instance)
+        # A finished bot offers no rebuild, so nothing else would clear its passages.
+        if not instance.chat.resource_set.exists():
+            delete_chat_chunks(str(instance.chat.identifier))
+
+
+class SkillCatalogView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        return Response(SkillCatalogSerializer(SkillRegistry.all().values(), many=True).data)
+
+
+class ChatSkillViewSet(ChatMixin, ModelViewSet):
+    serializer_class = ChatSkillSerializer
+    permission_classes = (IsAuthenticated,)
+    http_method_names = ["get", "post", "patch", "delete"]
+    throttle_scope = "skill_validate"
+
+    def get_throttles(self):
+        # POST and PATCH run the skill's live verify() against a third party
+        return [ScopedRateThrottle()] if self.request.method in ("POST", "PATCH") else []
 
     def get_queryset(self):
-        chat_id = self.kwargs.get("chat_id")
-        user_session_id = self.request.COOKIES.get("user_session_id", "")
-        try:
-            chat = Chat.objects.get(identifier=chat_id)
-            if not user_session_id:
-                user_session_id = uuid4().hex
-                Message.objects.create(chat=chat, session_id=user_session_id, message="Hello there! We're glad you're here. How may we help you?", message_type=MessageTypeChoices.AI)
-            self.kwargs["user_session_id"] = user_session_id
-            return  Message.objects.filter(chat=chat, session_id=user_session_id).order_by("created")
-        except Chat.DoesNotExist:
-            raise Http404
-    
+        return ChatSkill.objects.filter(chat=self.request.chat)
+
     def perform_create(self, serializer):
-        chat_id = self.kwargs.get('chat_id')
-        user_session_id = self.request.COOKIES.get("user_session_id", uuid4())
+        serializer.save(chat=self.request.chat)
+
+    @action(detail=False, methods=["post"], url_path="validate", url_name="validate")
+    def validate_new(self, request, *args, **kwargs):
+        return self._validate(request.data.get("key", ""), request.data.get("config") or {})
+
+    @action(detail=True, methods=["post"], url_path="validate", url_name="validate-saved")
+    def validate_saved(self, request, *args, **kwargs):
+        enrollment = self.get_object()
+        return self._validate(enrollment.key, merge_config(enrollment.key, enrollment.config, request.data.get("config") or {}))
+
+    def _validate(self, key, config):
         try:
-            chat = Chat.objects.filter(identifier=chat_id).first()
-            serializer.save(chat=chat, session_id=user_session_id, message_type=MessageTypeChoices.HUMAN)
-            result = get_rag_response.delay(chat_id, user_session_id, self.request.data["message"])
-            self.kwargs["user_session_id"] = user_session_id
-            self.kwargs["task_id"] = result.task_id
-        except Chat.DoesNotExist:
-            raise Http404
-        return super().perform_create(serializer)
-
-    def list(self, request, *args, **kwargs):
-        response = super().list(request, *args, **kwargs)
-
-        if not self.request.COOKIES.get("user_session_id", None):
-            response.set_cookie("user_session_id", self.kwargs["user_session_id"], max_age=604800)
-
-        return response
-    
-    def create(self, request, *args, **kwargs):
-        response =  super().create(request, *args, **kwargs)
-
-        if response.status_code == status.HTTP_201_CREATED:
-            if not self.request.COOKIES.get("user_session_id", None):
-                response.set_cookie("user_session_id", self.kwargs["user_session_id"], max_age=604800)
-            response.data["task_id"] = self.kwargs["task_id"]
-
-        return response
-
-        
-
-
-class MessageResponseViewSet(GenericViewSet):
-    serializer_class = MessageSerializer
-    @action(methods=["GET"], detail=False, url_path="status")
-    def get_status(self, *args, **kwargs):
-        task_id = kwargs.get("task_id", None)
-        print(AsyncResult(task_id))
-        info = Progress(AsyncResult(task_id)).get_info()
-
-        return Response({
-            "task_id": task_id,
-            "progress": info
-        }, status=status.HTTP_200_OK)
+            validate_skill_config(key, config)
+        except DjangoValidationError as e:
+            return Response({"valid": False, "errors": e.message_dict}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"valid": True})
 
 
 class ChatBotApiView(RetrieveAPIView):
@@ -172,13 +153,18 @@ class ChatBotApiView(RetrieveAPIView):
     lookup_field="identifier"
     lookup_url_kwarg="identifier"
 
-    def retrieve(self, request, *args, **kwargs):        
-        response =  super().retrieve(request, *args, **kwargs)
-        if response.status_code == status.HTTP_200_OK:
-            user_session_id = uuid4().hex
-            if not self.request.COOKIES.get("user_session_id", None):
-                response.set_cookie("user_session_id", user_session_id, max_age=604800)
-            
+    def retrieve(self, request, *args, **kwargs):
+        chat = self.get_object()
+        query_id = visitor_session_id(request.query_params, {})
+        cookie_id = request.COOKIES.get("user_session_id")
+        session_id = query_id or cookie_id or uuid4().hex
+        context = self.get_serializer_context() | {"session_id": session_id}
+        response = Response(self.get_serializer(chat, context=context).data)
+        # The cookie is shared across assistants. Only expose widget-owned ids.
+        if query_id or not cookie_id:
+            response.data["session_id"] = session_id
+        if not cookie_id:
+            response.set_cookie("user_session_id", session_id, max_age=604800)
         return response
 
 
@@ -225,38 +211,6 @@ class ChatBotAnalytics(APIView):
             ).annotate(count=Count('session_id')).count()
         })
 
-class ChatToolsAddAPIView(ChatMixin, APIView):
-    permission_classes = (IsAuthenticated,)
-
-    def post(self, request, *args, **kwargs):
-        chat = request.chat
-        slug = kwargs.get("slug")
-
-        tool = get_object_or_404(AgentTool, slug=slug)
-        if tool not in chat.tools.all():
-            chat.tools.add(tool)
-            chat.save()
-            return Response({"success": True, "message": "Tool added successfully."}, status=status.HTTP_200_OK)
-        else:
-            return Response({"success": False, "message": "Tool already exists."}, status=status.HTTP_400_BAD_REQUEST)
-
-    def delete(self, request, *args, **kwargs):
-        chat = request.chat
-        slug = kwargs.get("slug")
-
-        tool = get_object_or_404(AgentTool, slug=slug)
-        chat.tools.remove(tool)
-        chat.save()
-
-        if tool.tool_type == AgentTool.ToolTypeChoices.RAG:
-            # Avoid bulk_delete to ensure post_delete signals are sent
-            for resource in Resource.objects.filter(chat=chat):
-                resource.delete()
-            delete_vector_collection(chat.identifier)
-            delete_chat_chunks(str(chat.identifier))
-        
-        return Response({"success": True, "message": "Tool removed successfully."}, status=status.HTTP_200_OK)
-
 class WidgetPreferenceViewSet(ReadOnlyModelViewSet):
     serializer_class = WidgetPreferenceSerializer
     permission_classes = (IsAuthenticated,)
@@ -299,8 +253,13 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
                 .annotate(last_pk=Max('pk'))
                 .values_list('last_pk', flat=True)
         )
-        return Message.objects.filter(pk__in=latest_per_pair).order_by("-created").select_related('chat')
+        waiting = PersonRequest.objects.filter(chat=OuterRef("chat"), session_id=OuterRef("session_id"))
+        return (
+            Message.objects.filter(pk__in=latest_per_pair)
+            .annotate(waiting=Exists(waiting)).order_by("-created").select_related('chat')
+        )
     
+    # Only dashboards from before the live inbox (/rag/agent/) read this; remove it once that release is out.
     @action(detail=False, methods=["GET"], url_path=r"(?P<bot_slug>[^/.]+)/(?P<session_id>[^/.]+)")
     def message_by_session(self, request, *args, **kwargs):
         bot_slug = kwargs.get("bot_slug")
@@ -331,11 +290,35 @@ class HumanHandOffViewSet(ChatMixin, CreateModelMixin, GenericViewSet):
 
 
     def create(self, request, *args, **kwargs):
-        humanhandoff = HumanHandOff.objects.filter(bot=request.chat, session_id=self.kwargs.get("session_id")).first()
+        chat, session_id = request.chat, self.kwargs["session_id"]
+        if not Message.objects.filter(chat=chat, session_id=session_id).exists():
+            raise NotFound("Conversation not found.")
+        was_handed_off = is_handed_off(chat, session_id)
+        humanhandoff = HumanHandOff.objects.filter(bot=chat, session_id=session_id).first()
 
         serializer = self.get_serializer(data=request.data, instance=humanhandoff,)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
+        is_handoff = serializer.instance.is_handoff
+        if is_handoff != was_handed_off:
+            notice = "A team member has joined the chat." if is_handoff else f"{chat.assistant_name} is back to help you."
+            push_handoff(chat, session_id, is_handoff)
+            post_to_customer(chat, session_id, notice, MessageTypeChoices.SYSTEM)
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK, headers=headers)
+
+    @action(detail=False, methods=["POST"])
+    def reply(self, request, *args, **kwargs):
+        serializer = AgentReplySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        session_id = self.kwargs["session_id"]
+        if not is_handed_off(request.chat, session_id):
+            return Response(
+                {"success": False, "message": "Take over the conversation before replying."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        message = post_to_customer(
+            request.chat, session_id, serializer.validated_data["message"], MessageTypeChoices.AGENT
+        )
+        return Response(SessionMessageSerializer(message).data, status=status.HTTP_201_CREATED)
 

@@ -1,11 +1,9 @@
-from typing import Iterable, Optional
+from typing import Optional
 from uuid import uuid4
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
 from django.db import models
-from django.utils.encoding import force_str
 
 from adey_apps.adey_commons.models import BaseModel
 
@@ -47,6 +45,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_verified = models.BooleanField("IsVerified", default=False)
     is_staff = models.BooleanField("IsStaff", default=False)
     is_superuser = models.BooleanField("IsSuperuser", default=False)
+    dashboard_seen_at = models.DateTimeField("Dashboard seen at", null=True, blank=True)
     
     objects = UserManager()
 
@@ -96,6 +95,8 @@ class Subscription(BaseModel):
     user = models.OneToOneField(User, related_name="subscription", on_delete=models.CASCADE)
     plan = models.ForeignKey(verbose_name="Plan", to=Plan, on_delete=models.CASCADE)
     end_at = models.DateTimeField(blank=True, null=True)
+    usage_warning_key = models.CharField(max_length=32, default="", editable=False)
+    limit_reached_key = models.CharField(max_length=32, default="", editable=False)
     status = models.CharField(max_length=8, choices=PLAN_OPTIONS, default=ACTIVE)
     paypal_order_id = models.CharField(max_length=256, blank=True, null=True)
 

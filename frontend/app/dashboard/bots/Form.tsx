@@ -4,6 +4,7 @@ import { ChatFormType } from "@/app/types/types";
 import React, { useContext, useState } from "react";
 import ChatForm from "../components/ChatForm";
 import { Context } from "@/app/hooks/ChatContext";
+import { DEFAULT_WIDGET_SETTINGS } from "@/app/constants/consts";
 import { Dialog } from "@/components/ui/dialog";
 import ChatAddToggle from "./ChatAddToggle";
 import { Bot } from "lucide-react";
@@ -11,7 +12,7 @@ import { Bot } from "lucide-react";
 function Form() {
   let { setBotAdded, api, formOpen, toggleFormOpen } = useContext(Context);
 
-  const [chatForm, setChatForm] = useState<ChatFormType>({
+  const [chatForm] = useState<ChatFormType>({
     name: "",
     assistant_picture_data: null,
     assistant_characters: [],
@@ -20,17 +21,13 @@ function Form() {
     business_description: "",
     business_name: "",
     allowed_urls: [],
+    ...DEFAULT_WIDGET_SETTINGS,
   });
   const CreateChatBot = async (data: ChatFormType) => {
     if (api) {
-      try {
-        await api.create_chatbot(data);
-
-        setBotAdded(true);
-        toggleFormOpen();
-      } catch (error) {
-        console.error(error);
-      }
+      await api.create_chatbot(data);
+      setBotAdded(true);
+      toggleFormOpen();
     }
   };
   return (

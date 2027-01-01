@@ -13,8 +13,8 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 from pathlib import Path
 import os
 import environ
+from django.core.exceptions import ImproperlyConfigured
 from datetime import timedelta
-from django.contrib.staticfiles import handlers
 
 env = environ.Env()
 
@@ -37,22 +37,25 @@ ENVIRONMENT = env.str("ENVIRONMENT", "development")
 
 ALLOWED_HOSTS = [env.str("ALLOWED_HOSTS", "*")]
 
-OPENAI_API_KEY = env.str("OPENAI_API_KEY", "")
 PG_VECTOR_DB_URL = env.str("PG_VECTOR_DB_URL", "")
 # Per-process pool sizes; keep (backend + celery processes) * total under the DB connection limit.
 PG_VECTOR_POOL_SIZE = env.int("PG_VECTOR_POOL_SIZE", 3)
 PG_VECTOR_POOL_MAX_OVERFLOW = env.int("PG_VECTOR_POOL_MAX_OVERFLOW", 2)
-CHECKPOINTER_POOL_SIZE = env.int("CHECKPOINTER_POOL_SIZE", 3)
 CELERY_BROKER_URL = env.str("CELERY_BROKER_URL", "")
 
-AGENT_TOOL_PATH = "adey_apps.rag.tools"
 RAG_CHAT_MODEL = env.str("RAG_CHAT_MODEL", "gpt-4o-mini")
 RAG_ANSWER_MODEL = env.str("RAG_ANSWER_MODEL", "gpt-4o")
+# shortcut: single key, switch to MultiFernet when the key needs rotating
+TOOL_CONFIG_KEY = env.str("TOOL_CONFIG_KEY")
+JEV_MODEL = env.str("JEV_MODEL", "jev-1.13.0")
+ROUTER_MIN_CONFIDENCE = env.float("ROUTER_MIN_CONFIDENCE", 0.6)
 AGENT_PASSES = {
     "rag": "adey_apps.rag.rag_pass.RagPass",
-    "agent": "adey_apps.rag.passes.LegacyAgentPass",
+    "router": "adey_apps.rag.router.RouterPass",
 }
-AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "agent")
+AGENT_DEFAULT_PASS = env.str("AGENT_DEFAULT_PASS", "router")
+if AGENT_DEFAULT_PASS not in AGENT_PASSES:  # stops a deploy before it migrates
+    raise ImproperlyConfigured(f"AGENT_DEFAULT_PASS must be one of: {', '.join(AGENT_PASSES)}")
 
 # Application definition
 
@@ -197,7 +200,8 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework.authentication.SessionAuthentication",
         "rest_framework_simplejwt.authentication.JWTAuthentication",
-        )
+        ),
+    "DEFAULT_THROTTLE_RATES": {"skill_validate": "10/min"},
 }
 
 UPDATE_LAST_LOGIN = True
@@ -220,10 +224,6 @@ FRONTEND_DOMAIN = env.str("FRONTEND_DOMAIN", "127.0.0.1:3000")
 FRONTEND_PASSWORD_RESET_PATH = env.str("FRONTEND_PASSWORD_RESET_PATH", "/auth/password/reset/{token}")
 FRONTEND_EMAIL_VERIFICATION_PATH = env.str("FRONTEND_EMAIL_VERIFICATION_PATH", "")
 
-CHATBOT_ALLOWED_PATH = [
-    "/media/chatbot/index.js",
-    "/media/chatbot/index.css",
-]
 CORS_ALLOW_CREDENTIALS = True
 
 # Internationalization
@@ -255,11 +255,6 @@ ALLOWED_IMAGE_EXTENSIONS = ["jpg", "png", "jpeg"]
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
-
-# Stripe Api keys
-STRIPE_SECRET_TEST_KEY = env.str("STRIPE_SECRET_TEST_KEY")
-
-
 
 # Email Configuration
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
