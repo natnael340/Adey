@@ -10,7 +10,7 @@ from adey_apps.rag.models import HumanHandOff, Message, PersonRequest
 from adey_apps.rag.person_request import open_request, request_person, save_contact
 from adey_apps.rag.tasks import send_person_alert
 from adey_apps.rag.tests.live import agent_socket, call
-from adey_apps.users.models import User
+from adey_apps.users.models import Workspace, WorkspaceMember
 
 pytestmark = pytest.mark.django_db
 
@@ -47,9 +47,14 @@ def toggle(client, chat, on):
 @pytest.mark.parametrize("seconds_ago, reply", [(None, AWAY), (30, AVAILABLE), (121, AWAY)])
 def test_reply_depends_on_availability(owned_chat, alert, seconds_ago, reply):
     if seconds_ago is not None:
-        User.objects.update(dashboard_seen_at=now() - timedelta(seconds=seconds_ago))
-    owned_chat.user.refresh_from_db()
+        WorkspaceMember.objects.update(dashboard_seen_at=now() - timedelta(seconds=seconds_ago))
     assert ask(owned_chat) == reply
+
+
+def test_member_busy_in_another_workspace_is_not_available(owned_chat, alert):
+    other = Workspace.objects.create(name="Other")
+    other.members.add(owned_chat.user, through_defaults={"dashboard_seen_at": now()})
+    assert ask(owned_chat) == AWAY
 
 
 @pytest.mark.parametrize("reason, prefix", [
@@ -130,7 +135,10 @@ def test_alert_email(owned_chat, alert, outbox):
 
     [message] = outbox.outbox
     html = message.alternatives[0][0]
-    link = f"https://app.example.com/dashboard/messages?bot={owned_chat.slug}&session={SESSION}"
+    link = (
+        f"https://app.example.com/dashboard/messages?bot={owned_chat.slug}&session={SESSION}"
+        f"&workspace={owned_chat.workspace.identifier}"
+    )
     assert message.to == [owned_chat.user.email]
     assert message.subject == "A customer is waiting for a person"
     assert "Helen" in message.body and "upset" in message.body
@@ -139,6 +147,22 @@ def test_alert_email(owned_chat, alert, outbox):
     assert link.replace("&", "&amp;") in html
     assert "&lt;script&gt;refund" in html and "<script>" not in html
     assert "ask for this" not in message.body and "ask for this" not in html
+
+
+def test_alert_goes_to_every_member(owned_chat, alert, outbox, user_factory):
+    colleague = user_factory()
+    owned_chat.workspace.members.add(colleague)
+    ask(owned_chat)
+    send_person_alert(open_request(owned_chat, SESSION).pk)
+    [message] = outbox.outbox
+    assert sorted(message.to) == sorted([owned_chat.user.email, colleague.email])
+
+
+def test_alert_without_members_sends_nothing(owned_chat, alert, outbox):
+    owned_chat.workspace.members.clear()
+    ask(owned_chat)
+    send_person_alert(open_request(owned_chat, SESSION).pk)
+    assert outbox.outbox == []
 
 
 def test_no_email_when_someone_already_took_over(outbox):
@@ -167,7 +191,7 @@ def test_open_dashboard_keeps_the_owner_seen(owned_chat, mocker):
     mocker.patch("adey_apps.rag.consumers.SEEN_INTERVAL", 0.1)
 
     def seen_at():
-        return User.objects.get(pk=owned_chat.user.pk).dashboard_seen_at
+        return WorkspaceMember.objects.get(workspace=owned_chat.workspace).dashboard_seen_at
 
     async def scenario():
         assert await call(seen_at) is None

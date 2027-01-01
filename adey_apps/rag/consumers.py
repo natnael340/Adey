@@ -15,12 +15,13 @@ from adey_apps.rag import delivery
 from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
 from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
-from adey_apps.rag.person_request import note_failure, owner_group
+from adey_apps.rag.person_request import note_failure, workspace_group
 from adey_apps.rag.serializers import SessionMessageSerializer
 from adey_apps.adey_commons.permissions import origin_allowed
 from adey_apps.rag.limits import receive_question
 from adey_apps.rag.utils import key_value_to_dict, visitor_session_id
-from adey_apps.users.models import User
+from adey_apps.users.models import WorkspaceMember
+from adey_apps.users.workspaces import get_membership
 import logging
 
 logger = logging.getLogger(__name__)
@@ -157,7 +158,7 @@ class ChatConsumer(JsonWebsocketConsumer):
 class AgentConsumer(AsyncJsonWebsocketConsumer):
     """One socket per dashboard tab: log in with the first message, then subscribe to conversations."""
 
-    user = None
+    member = None
     seen_timer = None
 
     async def connect(self):
@@ -179,8 +180,8 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
     async def receive_json(self, content, **kwargs):
         action = content.get("type")
         if action == "login":
-            await self.login(str(content.get("token")))
-        elif self.user is None:
+            await self.login(str(content.get("token")), content.get("workspace"))
+        elif self.member is None:
             await self.close(code=LOGIN_FAILED)
         elif action in ("subscribe", "unsubscribe"):
             ref = {"bot_slug": content.get("bot_slug"), "session_id": content.get("session_id")}
@@ -192,15 +193,15 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
             else:
                 await self.unsubscribe(chat, ref)
 
-    async def login(self, token):
+    async def login(self, token, workspace):
         self.login_timer.cancel()
         try:
-            self.user = await self.authenticate(token)
+            self.member = await self.authenticate(token, workspace)
         except APIException:
             await self.close(code=LOGIN_FAILED)
             return
         if self.seen_timer is None:
-            group = owner_group(self.user.pk)
+            group = workspace_group(self.member.workspace_id)
             self.subscriptions.add(group)
             await channel_call("group_add", group, self.channel_name)
             await self.mark_seen()
@@ -213,7 +214,7 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
             try:
                 await self.mark_seen()
             except Exception:
-                logger.exception("could not mark user %s as seen", self.user.pk)
+                logger.exception("could not mark user %s as seen", self.member.user_id)
 
     async def subscribe(self, chat, ref):
         group = agent_group(chat, ref["session_id"])
@@ -235,17 +236,19 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json(event["frame"])
 
     @database_sync_to_async
-    def authenticate(self, token):
+    def authenticate(self, token, workspace):
         auth = JWTAuthentication()
-        return auth.get_user(auth.get_validated_token(token))
+        return get_membership(auth.get_user(auth.get_validated_token(token)), workspace)
 
     @database_sync_to_async
     def mark_seen(self):
-        User.objects.filter(pk=self.user.pk).update(dashboard_seen_at=now())
+        WorkspaceMember.objects.filter(pk=self.member.pk).update(dashboard_seen_at=now())
 
     @database_sync_to_async
     def find_chat(self, bot_slug, session_id):
-        return Chat.objects.filter(user=self.user, slug=bot_slug, message__session_id=session_id).first()
+        return Chat.objects.filter(
+            workspace_id=self.member.workspace_id, slug=bot_slug, message__session_id=session_id
+        ).first()
 
     @database_sync_to_async
     def snapshot(self, chat, session_id):
