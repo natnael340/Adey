@@ -212,7 +212,9 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
         while True:
             await asyncio.sleep(SEEN_INTERVAL)
             try:
-                await self.mark_seen()
+                if not await self.mark_seen():
+                    await self.close(code=LOGIN_FAILED)
+                    return
             except Exception:
                 logger.exception("could not mark user %s as seen", self.member.user_id)
 
@@ -242,12 +244,12 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def mark_seen(self):
-        WorkspaceMember.objects.filter(pk=self.member.pk).update(dashboard_seen_at=now())
+        return WorkspaceMember.objects.filter(pk=self.member.pk).update(dashboard_seen_at=now())
 
     @database_sync_to_async
     def find_chat(self, bot_slug, session_id):
         return Chat.objects.filter(
-            workspace_id=self.member.workspace_id, slug=bot_slug, message__session_id=session_id
+            workspace__workspacemember=self.member.pk, slug=bot_slug, message__session_id=session_id
         ).first()
 
     @database_sync_to_async

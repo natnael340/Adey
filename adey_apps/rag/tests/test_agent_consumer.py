@@ -1,6 +1,7 @@
 import pytest
 from asgiref.sync import async_to_sync
 from django.urls import reverse
+from django.utils.timezone import now
 from rest_framework_simplejwt.tokens import AccessToken
 
 from adey_apps.rag.handoff import save_message
@@ -190,6 +191,37 @@ def test_second_member_sees_the_same_conversation(owned_chat, owner, user_factor
             await call(save_message, owned_chat, "a", "to both", "HUMAN")
             for ws in (first, second):
                 assert (await ws.receive_json_from())["message"]["message"] == "to both"
+
+    async_to_sync(scenario)()
+
+
+leaving = pytest.mark.parametrize("leave", [
+    lambda chat, user: chat.workspace.members.remove(user),
+    lambda chat, user: user.delete(),
+], ids=["removed", "deleted"])
+
+
+@leaving
+def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave):
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await call(leave, owned_chat, owner)
+            assert (await subscribe(ws, owned_chat, "a"))["type"] == "not_found"
+
+    async_to_sync(scenario)()
+
+
+@leaving
+def test_socket_of_someone_who_left_is_closed(owned_chat, owner, leave, mocker):
+    mocker.patch("adey_apps.rag.consumers.SEEN_INTERVAL", 0.3)
+    # login, a heartbeat that fails and must not end the checks, and the one that closes the socket
+    mocker.patch("adey_apps.rag.consumers.now", side_effect=[now(), OSError, now()])
+
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await subscribe(ws, owned_chat, "a")
+            await call(leave, owned_chat, owner)
+            assert await ws.receive_output(timeout=2) == {"type": "websocket.close", "code": 4401}
 
     async_to_sync(scenario)()
 

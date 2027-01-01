@@ -17,6 +17,15 @@ def test_signup_creates_a_workspace_with_the_basic_plan():
     assert (workspace.name, workspace.subscription.plan) == ("", plan)
 
 
+def test_failed_signup_leaves_no_workspace(mocker):
+    Plan.objects.create(name="Basic", period=Plan.YEARLY, max_request_per_month=10,
+                        max_chatbot=1, max_webapp_per_bot=1, max_user_session=1, price=0)
+    mocker.patch.object(Subscription.objects, "create", side_effect=OSError)
+    with pytest.raises(OSError):
+        User.objects.create_user("ann@example.com", "pw")
+    assert not Workspace.objects.exists()
+
+
 def test_superuser_gets_a_workspace_without_a_plan():
     user = User.objects.create_superuser("root@example.com", "pw")
     assert not Subscription.objects.filter(workspace=user.workspaces.get()).exists()
