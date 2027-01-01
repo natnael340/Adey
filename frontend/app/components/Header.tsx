@@ -26,7 +26,7 @@ const Header = async ({
   }
   return (
     <div
-      className={`flex flex-row w-screen items-center justify-between px-16 py-5 ${
+      className={`flex w-full flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-16 ${
         absolute ? "absolute z-50 bg-transparent" : "bg-white shadow-lg"
       }`}
     >
@@ -46,7 +46,7 @@ const Header = async ({
           Adey
         </span>
       </a>
-      <div className="flex flex-row items-center justify-center gap-10">
+      <div className="flex flex-wrap items-center gap-4 sm:gap-10">
         <a
           role="button"
           href="/"

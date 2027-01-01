@@ -1,28 +1,26 @@
 import React from "react";
-import { cn } from "@/lib/utils";
 import { api } from "../Api";
 import { PlanType } from "../../types/types";
 import Button from "../brand/Button";
 
 const number = (n: number) => new Intl.NumberFormat("en-US").format(n);
 
-async function monthlyPlans(): Promise<PlanType[]> {
+// Signup assigns Basic yearly in adey_apps/users/signals.py.
+async function signupPlan(): Promise<PlanType | undefined> {
   try {
     const { data } = await api.get<PlanType[] | { results: PlanType[] }>("plans/", {
-      params: { period: "monthly" },
+      params: { period: "yearly" },
     });
-    return Array.isArray(data) ? data : data.results ?? [];
+    const plans = Array.isArray(data) ? data : data.results;
+    return plans.find((plan) => plan.name === "Basic" && plan.period === "yearly");
   } catch {
-    return [];
+    return undefined;
   }
 }
 
-// Plans come from the backend (cheapest first); the most expensive one carries the Highland outline.
-// Without plans, e.g. the API is down, the section is left out rather than shown empty.
 export default async function LandingPricing() {
-  const plans = await monthlyPlans();
-  if (plans.length === 0) return null;
-  const top = plans.length - 1;
+  const plan = await signupPlan();
+  if (!plan) return null;
 
   return (
     <section
@@ -34,45 +32,24 @@ export default async function LandingPricing() {
         id="pricing-title"
         className="reveal text-balance text-center text-4xl font-extrabold leading-[1.05] tracking-[-0.03em] lg:text-5xl"
       >
-        Start free, upgrade when it’s busy
+        Your starting plan
       </h2>
-      <ul className="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2 lg:mt-16">
-        {plans.map((plan, i) => {
-          const free = Number(plan.price) === 0;
-          return (
-            <li
-              key={plan.identifier}
-              className={cn(
-                "reveal flex flex-col gap-5 rounded-[1.25rem] border-[1.5px] border-adey-mist p-8",
-                i === top && plans.length > 1 && "border-2 border-adey-highland"
-              )}
-            >
-              <h3 className="text-[1.375rem] font-bold">{plan.name}</h3>
-              <p className="text-5xl font-extrabold tracking-[-0.02em]">
-                ${number(Number(plan.price))}
-                <span className="text-base font-medium tracking-normal text-adey-seed/80"> / month</span>
-              </p>
-              <ul className="space-y-2.5">
-                <li>
-                  {number(plan.max_chatbot)} {plan.max_chatbot === 1 ? "assistant" : "assistants"}
-                </li>
-                <li>{number(plan.max_request_per_month)} messages a month</li>
-                <li>
-                  {number(plan.max_webapp_per_bot)} {plan.max_webapp_per_bot === 1 ? "website" : "websites"} per
-                  assistant
-                </li>
-              </ul>
-              <Button
-                href={free ? "/auth/signup" : `/subscription/${plan.identifier}`}
-                variant={free ? "secondary" : "primary"}
-                className="mt-auto"
-              >
-                {free ? "Start free" : `Choose ${plan.name}`}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="reveal mx-auto mt-12 flex max-w-md flex-col gap-5 rounded-[1.25rem] border-2 border-adey-highland p-8 lg:mt-16">
+        <h3 className="text-[1.375rem] font-bold">{plan.name}</h3>
+        <p className="text-5xl font-extrabold tracking-[-0.02em]">
+          ${number(Number(plan.price))}
+          <span className="text-base font-medium tracking-normal text-adey-seed/80"> / year</span>
+        </p>
+        <p>
+          Adey pauses AI replies after {number(plan.max_request_per_month)} incoming messages
+          per calendar month across your account. Preview messages and customer messages during
+          takeover count too. After the limit, Adey saves new messages and hands the chat to
+          your team. You can reply from Messages in your dashboard.
+        </p>
+        <Button href="/auth/signup" variant="primary">
+          Create your assistant
+        </Button>
+      </div>
     </section>
   );
 }
