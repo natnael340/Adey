@@ -38,10 +38,23 @@ export default function WorkspaceNameDialog({
   const opener = useRef<HTMLElement | null>(null);
   const isNew = !workspace.name;
 
+  // names the workspace on screen, even if another tab has just switched
+  const workspaceApi = async () =>
+    new Api((await freshToken()) ?? token, workspace.identifier);
+
   const rename = async (name: string) => {
-    // names the workspace on screen, even if another tab has just switched
-    const api = new Api((await freshToken()) ?? token, workspace.identifier);
-    await api.rename_workspace(name);
+    await (await workspaceApi()).rename_workspace(name);
+    router.refresh();
+  };
+
+  const skip = async () => {
+    const api = await workspaceApi();
+    const { workspaces } = await api.get_user_info();
+    // another tab or member may have named it since this page loaded
+    const unnamed = workspaces?.some(
+      ({ identifier, name }) => identifier === workspace.identifier && !name
+    );
+    if (unnamed) await api.rename_workspace(suggestedName);
     router.refresh();
   };
 
@@ -50,8 +63,8 @@ export default function WorkspaceNameDialog({
     setFailed(false);
     onClose();
     // While a typed name is being saved, closing must not replace it with the suggested one.
-    // If this save fails, the dialog returns on the next load.
-    if (isNew && !saving) rename(suggestedName).catch(() => {});
+    // If skipping fails, the dialog returns on the next load.
+    if (isNew && !saving) skip().catch(() => {});
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {

@@ -2,10 +2,11 @@ import { WorkspaceType } from "../types/types";
 
 export const WORKSPACE_COOKIE = "adey_workspace";
 
+// Only a UUID: the server ignores a cookie it can't decode, and the two must agree.
 export const browserWorkspace = (): string | undefined =>
   typeof document === "undefined"
     ? undefined
-    : document.cookie.match(`(?:^|; )${WORKSPACE_COOKIE}=([^;]+)`)?.[1];
+    : document.cookie.match(`(?:^|; )${WORKSPACE_COOKIE}=([0-9a-f-]+)(?:;|$)`)?.[1];
 
 // Read once, so a page keeps its workspace when another tab switches.
 export const pageWorkspace = browserWorkspace();
