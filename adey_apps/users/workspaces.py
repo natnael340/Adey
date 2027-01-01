@@ -1,3 +1,6 @@
+import re
+
+from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import ValidationError
 from rest_framework.exceptions import PermissionDenied
 
@@ -20,3 +23,10 @@ def get_membership(user: User, identifier: str | None = None) -> WorkspaceMember
 
 def request_workspace(request) -> Workspace:
     return get_membership(request.user, request.headers.get("X-Workspace")).workspace
+
+
+def suggested_name(user: User) -> str:
+    google = SocialAccount.objects.filter(user=user, provider="google").first()
+    name = ((google and google.extra_data.get("given_name")) or "").strip()
+    name = name or re.match(r"[^\W\d_]*", user.email).group().capitalize()
+    return f"{name}'s Space" if name else "My Space"

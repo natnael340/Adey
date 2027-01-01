@@ -1,4 +1,5 @@
 import pytest
+from allauth.socialaccount.models import SocialAccount
 from django.urls import reverse
 from rest_framework.exceptions import PermissionDenied
 
@@ -63,3 +64,71 @@ def test_admin_cannot_add_a_workspace_without_a_plan(client):
     assert not Workspace.objects.filter(name="Second").exists()
     assert client.post(url, data | {"subscription-0-plan": plan.pk}).status_code == 302
     assert Workspace.objects.get(name="Second").subscription.plan == plan
+
+
+def test_me_lists_workspaces_even_with_a_bad_header(logged_in_client, user, user_factory):
+    first = user.workspaces.get()
+    second = Workspace.objects.create(name="Second")
+    second.members.add(user_factory(), user)
+    stranger = user_factory().workspaces.get()
+    response = logged_in_client.get("/api/v1/user/me", HTTP_X_WORKSPACE=str(stranger.identifier))
+    assert response.status_code == 200
+    assert response.json()["workspaces"] == [
+        {"identifier": str(w.identifier), "name": w.name} for w in (first, second)
+    ]
+
+
+def test_browser_may_send_the_workspace_header(client, settings):
+    response = client.options(
+        "/api/v1/rag/chats/", HTTP_ORIGIN=settings.FRONTEND_URLS[0],
+        HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET", HTTP_ACCESS_CONTROL_REQUEST_HEADERS="x-workspace",
+    )
+    assert "x-workspace" in response["Access-Control-Allow-Headers"]
+
+
+def _rename(client, workspace, name):
+    return client.patch("/api/v1/workspace", {"name": name}, content_type="application/json",
+                        HTTP_X_WORKSPACE=str(workspace.identifier))
+
+
+def test_rename_changes_only_the_named_workspace(logged_in_client, user, user_factory):
+    first = user.workspaces.get()
+    second = Workspace.objects.create(name="Second")
+    second.members.add(user)
+    response = _rename(logged_in_client, second, "Renamed")
+    assert response.json() == {"identifier": str(second.identifier), "name": "Renamed"}
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert (first.name, second.name) == ("Test business", "Renamed")
+
+    stranger = user_factory().workspaces.get()
+    response = _rename(logged_in_client, stranger, "Taken")
+    assert (response.status_code, response.json()) == (403, {"message": "You don't have access to this workspace.", "code": "permission_denied"})
+    stranger.refresh_from_db()
+    assert stranger.name == "Test business"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 257])
+def test_rename_needs_a_name(logged_in_client, user, name):
+    workspace = user.workspaces.get()
+    assert _rename(logged_in_client, workspace, name).status_code == 400
+    workspace.refresh_from_db()
+    assert workspace.name == "Test business"
+
+
+@pytest.mark.parametrize("email, extra_data, expected", [
+    ("dave@example.com", None, "Dave's Space"),
+    ("dave.smith92@example.com", None, "Dave's Space"),
+    ("42@example.com", None, "My Space"),
+    ("42@example.com", {"given_name": "Sara"}, "Sara's Space"),
+    ("dave@example.com", {"given_name": "Sara"}, "Sara's Space"),
+    ("dave@example.com", {"given_name": " "}, "Dave's Space"),
+    ("dave@example.com", {}, "Dave's Space"),
+    ("dave@example.com", {"given_name": "x" * 300}, "x" * 256),
+])
+def test_suggested_name(client, user_factory, email, extra_data, expected):
+    user = user_factory(email=email)
+    if extra_data is not None:
+        SocialAccount.objects.create(user=user, provider="google", uid="1", extra_data=extra_data)
+    client.force_login(user)
+    assert client.get("/api/v1/user/me").json()["suggested_workspace_name"] == expected

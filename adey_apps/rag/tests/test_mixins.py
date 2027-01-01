@@ -53,7 +53,7 @@ def test_chat_mixin_raise_error_if_chat_slug_is_omitted_from_view_kwargs(chat, u
         view.resolve_chat_or_404(request)
 
 
-def test_chat_mixin_initialize_request_attach_chat_to_request(rf, user_with_password, chat, mocker):
+def test_chat_mixin_initial_attaches_chat_to_request(rf, user_with_password, chat, mocker):
     request = rf.get("/")
     request.user = user_with_password
 
@@ -62,7 +62,8 @@ def test_chat_mixin_initialize_request_attach_chat_to_request(rf, user_with_pass
     view.action_map = {"list": "get"}
 
     spy_resolve_chat = mocker.spy(view, "resolve_chat_or_404")
-    request = view.initialize_request(request)
+    view.request = view.initialize_request(request)
+    view.initial(view.request)
 
-    assert request.chat == chat
+    assert view.request.chat == chat
     spy_resolve_chat.assert_called_once()

@@ -13,6 +13,7 @@ from adey_apps.users.views import (
     PasswordResetView,
     PasswordResetConfirmView,
     UserDetailView,
+    WorkspaceView,
 )
 
 
@@ -28,6 +29,7 @@ urlpatterns = [
     path("auth/password/reset/<token>", PasswordResetConfirmView.as_view(), name="reset_password"),
     path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("user/me", UserDetailView.as_view(), name="user_detail"),
+    path("workspace", WorkspaceView.as_view(), name="workspace"),
     path("user/subscription", SubscriptionApiView.as_view(), name="user_subscription"),
 ]
 
