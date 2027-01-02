@@ -38,7 +38,7 @@ const BotDetailPage = async ({ params: { slug } }: PropType) => {
         <AllowedURLList />
 
         <div className="bg-white rounded-2xl border border-slate-200/60 overflow-hidden">
-          <Resources initialData={chat.resources} />
+          <Resources />
         </div>
 
         <Preferences preferences={preferences} />

@@ -8,7 +8,6 @@ export default function EmbedInstruction({ identifier }: { identifier: string })
         <strong>1. Allow your website.</strong> Choose Edit Bot above. Under Allowed URLs,
         enter your website address once, for example https://www.example.com.
         Choose Update Bot. Adey saves two entries to cover the home page and all other pages.
-        If you see Build Bot, click it.
       </p>
       <p>
         <strong>2. Open your website editor.</strong> Look for Custom Code in site settings.

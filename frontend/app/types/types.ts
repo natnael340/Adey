@@ -70,12 +70,11 @@ export type ResourceType = {
   document_type: string;
   is_internal: boolean;
   internal_hint: string;
-};
-export type ResourceDataTypeWithPagination = {
-  count: number;
-  next: null | string;
-  prev: null | string;
-  results: ResourceType[];
+  // missing while a new release replaces the old API
+  build_status?: "waiting" | "building" | "review" | "live" | "failed";
+  build_progress?: number;
+  build_error?: string;
+  previous_live?: boolean;
 };
 
 export type RegisterFormType = {

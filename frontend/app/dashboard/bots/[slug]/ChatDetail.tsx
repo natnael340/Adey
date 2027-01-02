@@ -10,17 +10,17 @@ import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {
   Settings2,
-  Cog,
   ArrowLeft,
   CheckCircle2,
   Clock,
   AlertCircle,
+  FileText,
 } from "lucide-react";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import Link from "next/link";
 
 const ChatDetail = () => {
-  let { api, bot, identifier, setBot } = useContext(Context);
+  let { api, bot, identifier, setBot, resources } = useContext(Context);
   const [chatForm, setChatForm] = useState<ChatFormType>({
     name: "",
     assistant_picture_data: null,
@@ -34,7 +34,6 @@ const ChatDetail = () => {
   });
   const [openModal, setOpenModal] = useState<boolean>(false);
   const [error, setError] = useState("");
-  const [isBuilding, setIsBuilding] = useState<boolean>(false);
 
   const initiateChatBotForm = (data: ChatDetailType) => {
     const form = {
@@ -75,51 +74,44 @@ const ChatDetail = () => {
     }
   };
 
-  const buildChatBot = async () => {
-    if (api) {
-      setIsBuilding(true);
-      try {
-        await api.build_chatbot(identifier);
-        fetchChatBot(api);
-      } catch {
-        setError("Could not build your bot. Check its resources and try again.");
-      } finally {
-        setIsBuilding(false);
-      }
-    }
-  };
-
   useEffect(() => {
     initiateChatBotForm(bot);
   }, [bot]);
 
-  const getStatusConfig = (status: string) => {
-    switch (status) {
-      case "finished":
-        return {
-          label: "Active",
-          icon: CheckCircle2,
-          className: "bg-emerald-50 text-emerald-700 border-emerald-200",
-          dotClassName: "bg-emerald-500",
-        };
-      case "prepared":
-        return {
-          label: "Ready to build",
-          icon: Clock,
-          className: "bg-amber-50 text-amber-700 border-amber-200",
-          dotClassName: "bg-amber-500",
-        };
-      default:
-        return {
-          label: "Needs rebuild",
-          icon: AlertCircle,
-          className: "bg-slate-50 text-slate-700 border-slate-200",
-          dotClassName: "bg-slate-500",
-        };
-    }
+  const getStatusConfig = () => {
+    const statuses = resources
+      .filter((resource) => !resource.is_internal)
+      .map((resource) => resource.build_status);
+    if (resources.length === 0)
+      return {
+        label: "No documents yet",
+        icon: FileText,
+        className: "bg-slate-50 text-slate-700 border-slate-200",
+        dotClassName: "bg-slate-500",
+      };
+    if (statuses.includes("waiting") || statuses.includes("building"))
+      return {
+        label: "Updating",
+        icon: Clock,
+        className: "bg-amber-50 text-amber-700 border-amber-200",
+        dotClassName: "bg-amber-500",
+      };
+    if (statuses.includes("failed") || statuses.includes("review"))
+      return {
+        label: "Needs attention",
+        icon: AlertCircle,
+        className: "bg-red-50 text-red-700 border-red-200",
+        dotClassName: "bg-red-500",
+      };
+    return {
+      label: "Active",
+      icon: CheckCircle2,
+      className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      dotClassName: "bg-emerald-500",
+    };
   };
 
-  const statusConfig = getStatusConfig(bot.status);
+  const statusConfig = getStatusConfig();
   const StatusIcon = statusConfig.icon;
 
   const handleCloseModal = () => {
@@ -237,23 +229,6 @@ const ChatDetail = () => {
               Edit Bot
             </Button>
           </DialogTrigger>
-
-          {bot.status !== "finished" && (
-            <Button
-              onClick={() => buildChatBot()}
-              disabled={isBuilding}
-              className="h-9 px-4 text-sm bg-slate-900 hover:bg-slate-800 text-white"
-            >
-              <Cog
-                className={`mr-2 h-4 w-4 ${isBuilding ? "animate-spin" : ""}`}
-              />
-              {isBuilding
-                ? "Building..."
-                : bot.status === "prepared"
-                  ? "Build Bot"
-                  : "Rebuild Bot"}
-            </Button>
-          )}
         </div>
       </div>
     </Dialog>
