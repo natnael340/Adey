@@ -463,3 +463,16 @@ def test_retry_at_last_allowed_question_does_not_consume_another(consumer, chat,
     assert consumer.send_json.call_args.args[0]["message"] == "nine"
     warning.assert_called_once_with(chat.user.email, 1, 1)
     assert Message.objects.filter(message_type="HUMAN").count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("taken_over", [False, True])
+def test_detected_language_is_saved_on_the_question(consumer, chat, mocker, taken_over):
+    def reply(*args, **kwargs):
+        HumanHandOff.objects.create(bot=chat, session_id="session-1", is_handoff=taken_over)
+        return PassResult("3 dni.", language="pl")
+
+    mocker.patch("adey_apps.rag.consumers.answer", side_effect=reply)
+    consumer.connect()
+    say(consumer, "ile trwa dostawa?")
+    assert Message.objects.get(message="ile trwa dostawa?").language == "pl"

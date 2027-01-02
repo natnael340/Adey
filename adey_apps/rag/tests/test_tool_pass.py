@@ -62,3 +62,10 @@ def test_config_never_sent_to_llm(chat):
     assert ToolPass(chat, enabled_skills(chat, "s"), llm=llm).run("check my key", "s", []).answer == "Done."
     assert len(llm.seen) == 2
     assert "sk-secret" not in repr(llm.seen) + repr(llm.tools)
+
+
+def test_replies_in_the_given_language(chat):
+    llm = ToolCallingFake(messages=iter([AIMessage("Jest piątek.")]))
+    skills = [ClockNow(chat=chat, session_id="s", config=None)]
+    ToolPass(chat, skills, llm=llm, language="pl").run("jaki dziś dzień?", "s", [])
+    assert "Reply in Polish" in llm.seen[0][0].content

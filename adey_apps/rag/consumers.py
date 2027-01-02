@@ -120,6 +120,8 @@ class ChatConsumer(JsonWebsocketConsumer):
             except Exception as e:
                 logger.error(e.__str__())
                 result = None
+            if result and result.language:
+                Message.objects.filter(pk=question.pk).update(language=result.language)
             if is_handed_off(self.chat, self.session_id):
                 if question.client_id:
                     self.send_json(delivery.finish(question, handed_off=True))

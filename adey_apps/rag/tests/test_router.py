@@ -7,7 +7,7 @@ from django.utils.timezone import now
 from langchain_core.messages import AIMessage, HumanMessage
 
 from adey_apps.rag.constants import LANGUAGE_NAMES, RAG_REFUSAL
-from adey_apps.rag.models import Chat, PersonRequest
+from adey_apps.rag.models import Chat, Message, PersonRequest
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import open_request
 from adey_apps.rag.router import Route, RouterPass, route
@@ -167,7 +167,7 @@ def test_router_sends_knowledge_to_rag(chat, mocker):
     tool = mocker.patch("adey_apps.rag.router.ToolPass")
     rag.return_value.run.return_value = PassResult("from rag")
     assert RouterPass(chat).run("refund policy?", "s", []) == PassResult("from rag", route="knowledge")
-    rag.assert_called_once_with(chat)
+    rag.assert_called_once_with(chat, language="en")
     rag.return_value.run.assert_called_once_with("refund policy?", "s", [])
     tool.assert_not_called()
 
@@ -180,7 +180,7 @@ def test_router_sends_tools_to_tool_pass_with_same_instances(chat, mocker):
     tool.return_value.run.return_value = PassResult("It's Saturday.")
     assert RouterPass(chat).run("what day is it?", "s", []) == PassResult("It's Saturday.", route="tools")
     assert route.call_args.args[3] is skills
-    tool.assert_called_once_with(chat, skills)
+    tool.assert_called_once_with(chat, skills, language="en")
 
 
 def test_router_logs_route_and_reason(chat, mocker, caplog):
@@ -197,7 +197,7 @@ def test_router_sends_conversation_to_conversation_pass(chat, mocker):
     conversation = mocker.patch("adey_apps.rag.router.ConversationPass")
     conversation.return_value.run.return_value = PassResult("Hi there!")
     assert RouterPass(chat).run("hello", "s", []) == PassResult("Hi there!", route="conversation")
-    conversation.assert_called_once_with(chat)
+    conversation.assert_called_once_with(chat, language="en")
     rag.assert_not_called()
 
 
@@ -209,7 +209,7 @@ def test_rag_refusal_is_reworded(chat, mocker):
     conversation.return_value.run.return_value = PassResult("Sorry, I don't have that.", refused=True)
     result = RouterPass(chat).run("do you sell cars?", "s", [])
     assert result == PassResult("Sorry, I don't have that.", refused=True, route="knowledge")
-    conversation.assert_called_once_with(chat, unanswered=True)
+    conversation.assert_called_once_with(chat, unanswered=True, language="en")
     conversation.return_value.run.assert_called_once_with("do you sell cars?", "s", [])
 
 
@@ -252,3 +252,13 @@ def test_language_survives_an_unsure_route(chat_factory, jev):
 def test_jev_error_leaves_the_language_unclear(chat_factory, jev):
     jev("knowledge").return_value.system_one.side_effect = RuntimeError("boom")
     assert route(chat_factory(reply_languages=["pl"]), "ile?", [], []) == Route("knowledge", "router_error")
+
+
+def test_unclear_message_keeps_the_conversation_language(chat_factory, mocker):
+    chat = chat_factory(reply_languages=["pl"])
+    Message.objects.create(chat=chat, session_id="s", message="ile?", message_type="HUMAN", language="pl")
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("knowledge", "router_error"))
+    rag = mocker.patch("adey_apps.rag.router.RagPass")
+    rag.return_value.run.return_value = PassResult("3 dni.")
+    assert RouterPass(chat).run("ok", "s", []).language == ""
+    rag.assert_called_once_with(chat, language="pl")

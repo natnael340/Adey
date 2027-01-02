@@ -53,3 +53,9 @@ def test_llm_error_falls_back(chat):
 def test_blank_reply_falls_back(chat):
     result = ConversationPass(chat, llm=ScriptedLLM("  ")).run("hello", "s", [])
     assert result == PassResult(CONVERSATION_FALLBACK.format(company_name=chat.business_name))
+
+
+def test_replies_in_the_given_language(chat):
+    llm = ScriptedLLM("Cześć!")
+    ConversationPass(chat, llm=llm, language="pl").run("hej", "s", [])
+    assert "Reply in Polish" in system_prompt(llm)

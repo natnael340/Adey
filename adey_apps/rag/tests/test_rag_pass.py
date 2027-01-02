@@ -99,3 +99,20 @@ def test_answer_step_uses_its_own_model(db, chat, settings, mocker):
 
 def test_model_compares_the_request_with_the_answer_before_judging():
     assert list(GroundedAnswer.model_fields) == ["answer", "citations", "asked_for", "given", "answerable"]
+
+
+def test_searches_in_both_languages_and_answers_in_the_customers(db, chat, mocker):
+    search = mocker.patch("adey_apps.rag.rag_pass.hybrid_search", side_effect=[CHUNKS[:1], CHUNKS[1:]])
+    llm = ScriptedLLM("delivery time", PassageSelection(ids=["P1", "P2"]),
+                      GroundedAnswer(answerable=True, answer="3 dni.", citations=["P1"]))
+    result = RagPass(chat, llm=llm, language="pl").run("ile trwa dostawa?", "s", [])
+    assert result.answer == "3 dni."
+    assert [c.args[1] for c in search.call_args_list] == ["delivery time", "ile trwa dostawa?"]
+    assert "in English" in llm.calls[0][0].content
+    assert "Reply in Polish" in llm.calls[2][0].content
+
+
+def test_default_language_searches_once(db, chat, mocker):
+    search = mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
+    RagPass(chat, llm=ScriptedLLM()).run("how long is shipping?", "s", [])
+    search.assert_called_once()

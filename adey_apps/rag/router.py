@@ -104,17 +104,21 @@ class RouterPass:
     def run(self, question: str, session_id: str, history: list[BaseMessage]) -> PassResult:
         skills = enabled_skills(self.chat, session_id)
         decision = route(self.chat, question, history, skills, open_request(self.chat, session_id))
-        logger.info("router chat=%s route=%s reason=%s", self.chat.pk, decision.name, decision.reason)
+        language = decision.language or self.chat.session_language(session_id)
+        logger.info("router chat=%s route=%s reason=%s language=%s",
+                    self.chat.pk, decision.name, decision.reason, language)
         if decision.name in (HUMAN_REQUEST, ANGRY):
             result = PassResult(request_person(self.chat, session_id, decision.name))
         elif decision.name == CONTACT_DETAILS:
             result = PassResult(save_contact(self.chat, session_id, question))
         elif decision.name == "tools":
-            result = ToolPass(self.chat, skills).run(question, session_id, history)
+            result = ToolPass(self.chat, skills, language=language).run(question, session_id, history)
         elif decision.name == CONVERSATION:
-            result = ConversationPass(self.chat).run(question, session_id, history)
+            result = ConversationPass(self.chat, language=language).run(question, session_id, history)
         else:
-            result = RagPass(self.chat).run(question, session_id, history)
+            result = RagPass(self.chat, language=language).run(question, session_id, history)
             if result.refused:
-                result = ConversationPass(self.chat, unanswered=True).run(question, session_id, history)
-        return replace(result, route=decision.name)
+                result = ConversationPass(self.chat, unanswered=True, language=language).run(
+                    question, session_id, history
+                )
+        return replace(result, route=decision.name, language=decision.language)

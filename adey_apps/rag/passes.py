@@ -22,6 +22,7 @@ class PassResult:
     sources: list[Source] = field(default_factory=list)
     refused: bool = False
     route: str = ""
+    language: str = ""  # detected in the question, blank when unclear
 
 
 def recent_history(

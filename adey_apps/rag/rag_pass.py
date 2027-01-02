@@ -6,10 +6,16 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from adey_apps.rag.constants import RAG_ANSWER_PROMPT, RAG_CONDENSE_PROMPT, RAG_REFUSAL, RAG_SELECT_PROMPT
+from adey_apps.rag.constants import (
+    LANGUAGE_NAMES,
+    RAG_ANSWER_PROMPT,
+    RAG_CONDENSE_PROMPT,
+    RAG_REFUSAL,
+    RAG_SELECT_PROMPT,
+)
 from adey_apps.rag.models import Chat
 from adey_apps.rag.passes import PassResult
-from adey_apps.rag.retrieval import Chunk, hybrid_search
+from adey_apps.rag.retrieval import DENSE_TOP_K, Chunk, hybrid_search, rrf_fuse
 
 logger = logging.getLogger(__name__)
 
@@ -43,15 +49,19 @@ def render_passages(chunks: list[Chunk]) -> str:
 
 
 class RagPass:
-    def __init__(self, chat: Chat, llm: BaseChatModel | None = None):
+    def __init__(self, chat: Chat, llm: BaseChatModel | None = None, language: str | None = None):
         self.chat = chat
+        self.language = language or chat.widget_language
         self.fast_llm = llm or ChatOpenAI(model=settings.RAG_CHAT_MODEL, temperature=0)
         self.answer_llm = llm or ChatOpenAI(model=settings.RAG_ANSWER_MODEL, temperature=0)
 
     def condense(self, question: str, history: list[BaseMessage]) -> str:
-        if not any(isinstance(m, HumanMessage) for m in history):
+        follows_up = any(isinstance(m, HumanMessage) for m in history)
+        if not follows_up and self.language == self.chat.widget_language:
             return question
-        system = RAG_CONDENSE_PROMPT.format(company_name=self.chat.business_name)
+        system = RAG_CONDENSE_PROMPT.format(
+            company_name=self.chat.business_name, language=LANGUAGE_NAMES[self.chat.widget_language]
+        )
         reply = self.fast_llm.invoke([SystemMessage(system), *history, HumanMessage(question)])
         return reply.content.strip()
 
@@ -67,6 +77,7 @@ class RagPass:
         system = RAG_ANSWER_PROMPT.format(
             assistant_name=self.chat.assistant_name,
             company_name=self.chat.business_name,
+            language=LANGUAGE_NAMES[self.language],
             passages=render_passages(chunks),
         )
         return self.answer_llm.with_structured_output(GroundedAnswer).invoke(
@@ -83,7 +94,11 @@ class RagPass:
             return result or PassResult(answer=RAG_REFUSAL.format(company_name=self.chat.business_name), refused=True)
 
         query = self.condense(question, history)
-        chunks = hybrid_search(str(self.chat.identifier), query)
+        chat_id = str(self.chat.identifier)
+        chunks = hybrid_search(chat_id, query)
+        if self.language != self.chat.widget_language:
+            # the documents may be in the customer's language or in the default one
+            chunks = rrf_fuse(chunks, hybrid_search(chat_id, question))[:DENSE_TOP_K]
         retrieved = len(chunks)
         if not chunks:
             return finish("refused: nothing retrieved")
