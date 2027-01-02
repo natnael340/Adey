@@ -74,7 +74,13 @@ const ChatFormSchema = z.object({
   language: z.string(),
   position: z.string(),
   replyLanguages: z.array(z.string()),
-  greetings: z.record(z.string()).optional(),
+  // react-hook-form registers a greeting field that was never shown as undefined
+  greetings: z.record(z.string().optional()).optional().transform(
+    (greetings) =>
+      Object.fromEntries(
+        Object.entries(greetings ?? {}).filter(([, text]) => text !== undefined)
+      ) as Record<string, string>
+  ),
 });
 type ChatFormValues = z.infer<typeof ChatFormSchema>;
 
