@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Answer } from "./Answer";
 import { Conversation } from "./api";
 import { translate } from "./i18n";
+import { pickLanguage, watchLanguage } from "./language";
 import { DEFAULT_THEME, themeVars } from "./theme";
 import type { Frame, Message, Settings } from "./types";
 
@@ -22,6 +23,7 @@ const SendIcon = () => (
 );
 
 export function App({ chatId, settings }: { chatId: string; settings: Settings }) {
+  const [language, setLanguage] = useState(() => pickLanguage(settings));
   const [open, setOpen] = useState(false);
   const [connected, setConnected] = useState(false);
   const [unread, setUnread] = useState(settings.unread_messages_count);
@@ -37,6 +39,10 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     () => new Conversation(chatId, settings, (frame) => onFrame.current(frame), setConnected),
     []
   );
+  const greet = (rows: Message[]) => {
+    const message = settings.greetings?.[language];
+    return message && rows.length === 1 && rows[0].sender === "AI" ? [{ ...rows[0], message }] : rows;
+  };
   const [messages, setMessages] = useState<Message[]>(() => {
     const rows = settings.messages.map(row => ({ ...row }));
     if (!rows.length) rows.push({ message: settings.intro_text, sender: "AI" });
@@ -46,7 +52,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
       if (row) row.status = status;
       else rows.push({ ...turn, sender: "HUMAN", status });
     }
-    return rows;
+    return greet(rows);
   });
   const known = useRef(new Set(settings.messages.map(m => m.id)));
   const typing = messages.some(m => m.status === "sent" && conversation.outbox.some(t => t.client_id === m.client_id));
@@ -64,7 +70,7 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
       const row: Message = { ...frame, message: message ?? "", sender, animate: type === "message" && sender === "AI" && open };
       const greeting = type === "history" && !settings.messages.length && sender === "AI" && !client_id;
       setMessages(current => {
-        if (greeting && !current[0].id) return [row, ...current.slice(1)];
+        if (greeting && !current[0].id) return [{ ...row, message: current[0].message }, ...current.slice(1)];
         const local = sender === "HUMAN" && client_id && current.find(m => m.sender === sender && m.client_id === client_id);
         if (local) return current.map(m => m === local ? { ...m, id } : m);
         // Keep the local greeting first and unsaved questions after persisted messages.
@@ -85,6 +91,12 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
       });
     }
   };
+
+  useEffect(() => watchLanguage(settings, setLanguage), []);
+  useEffect(() => {
+    conversation.setLanguage(language);
+    setMessages(greet);
+  }, [language]);
 
   useEffect(() => {
     // someone who has chatted before may get a reply from the team while the chat is closed
@@ -135,17 +147,17 @@ export function App({ chatId, settings }: { chatId: string; settings: Settings }
     if (event.type === "keydown" && event.key === "Escape" && open) setOpen(false);
   };
 
-  const t = translate(settings.language);
+  const t = translate(language);
   const theme = settings.preference?.preferences ?? DEFAULT_THEME;
-  const placeholder = settings.language === "en" ? theme.chatBox.inputPlaceholderText : t.placeholder;
+  const placeholder = language === "en" ? theme.chatBox.inputPlaceholderText : t.placeholder;
 
   return (
     <div
       ref={root}
       class={`root ${settings.position} ${open ? "open" : ""}`}
       style={themeVars(theme)}
-      lang={settings.language}
-      dir={settings.language === "ar" ? "rtl" : "ltr"}
+      lang={language}
+      dir={language === "ar" ? "rtl" : "ltr"}
       onKeyDown={keepKeys}
       onKeyUp={keepKeys}
       onKeyPress={keepKeys}

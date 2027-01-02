@@ -1,12 +1,11 @@
 import React from "react";
 
-import Api from "@/app/components/Api";
 import ChatBox from "../../components/ChatBox";
 import EmbedInstruction from "../../components/EmbedInstruction";
 import AllowedURLList from "./AllowedURLList";
 import ChatDetailContext from "./ChatDetailContext";
 import ChatDetail from "./ChatDetail";
-import { authToken } from "@/app/components/protected_api";
+import { authApi, authToken } from "@/app/components/protected_api";
 import Resources from "./Resources";
 import Preferences from "./Preferences";
 
@@ -18,7 +17,7 @@ type PropType = {
 
 const BotDetailPage = async ({ params: { slug } }: PropType) => {
   const token = await authToken();
-  const api = new Api(token);
+  const api = await authApi();
   const chat = await api.get_chatbot(slug).catch(() => null);
   if (!chat) {
     return (

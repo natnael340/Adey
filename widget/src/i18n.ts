@@ -19,6 +19,23 @@ const en = {
 /** Keys match Chat.WidgetLanguageChoices in adey_apps/rag/models.py */
 const LANGUAGES: Record<string, typeof en> = {
   en,
+  pl: {
+    open: "Otwórz czat",
+    close: "Zamknij czat",
+    connected: "Połączono",
+    disconnected: "Rozłączono",
+    team: "Zespół:",
+    placeholder: "Wpisz pytanie",
+    send: "Wyślij wiadomość",
+    unread: "Nieprzeczytane:",
+    sending: "Wysyłanie…",
+    sent: "Wysłano",
+    failed: "Nie wysłano",
+    retry: "Ponów",
+    typing: "Pisze…",
+    sources: "Źródła",
+    you: "Ty:",
+  },
   am: {
     open: "ውይይት ክፈት",
     close: "ውይይት ዝጋ",

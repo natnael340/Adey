@@ -3,11 +3,12 @@ from asgiref.sync import async_to_sync
 from channels.exceptions import DenyConnection
 from channels.layers import InMemoryChannelLayer
 
-from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED, PERSON_REPLY_PREFIX, STANDARD_GREETING
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.router import Route
 from adey_apps.rag.tests.live import customer_socket
 from adey_apps.rag.person_request import open_request
 
@@ -72,12 +73,12 @@ def test_limit_passes_question_and_follow_up_to_team(chat, mocker, settings, sub
             frame = await customer.receive_json_from()
             assert frame == {
                 "type": "message", "message_type": "AI", "sender": "SYSTEM",
-                "message": PERSON_AWAY,
+                "message": PERSON_AWAY["en"],
             }
             await customer.send_json_to({"type": "message", "message": "more"})
             assert await customer.receive_nothing()
             await customer.send_json_to({"type": "message", "message": "sam@example.com"})
-            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED
+            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED["en"]
 
     async_to_sync(scenario)()
     answer.assert_not_called()
@@ -394,7 +395,7 @@ def test_failed_retry_over_limit_goes_to_team_once(consumer, chat, mocker, alert
     consumer.receive_json(TURN)
     assert consumer.send_json.call_args.args[0] == frame
     assert Message.objects.filter(message_type="HUMAN").count() == 1
-    assert Message.objects.get(message_type="SYSTEM").message == PERSON_AWAY
+    assert Message.objects.get(message_type="SYSTEM").message == PERSON_AWAY["en"]
     assert open_request(chat, "session-1").reason == "limit_reached"
     alert.delay.assert_called_once()
     warning.assert_called_once()
@@ -430,13 +431,13 @@ def test_limit_resend_and_reconnect_deliver_each_notice_once(chat, settings, sub
         async with customer_socket(chat, "a") as second:
             await second.send_json_to({"type": "sync", "after": done["id"]})
             rows = (await second.receive_json_from())["messages"]
-            assert [(r["sender"], r["message"]) for r in rows] == [("SYSTEM", PERSON_AWAY)]
+            assert [(r["sender"], r["message"]) for r in rows] == [("SYSTEM", PERSON_AWAY["en"])]
             await second.send_json_to(TURN)
             assert await second.receive_json_from() == done
             await second.send_json_to(contact)
             saved = await second.receive_json_from()
             assert saved["type"] == "done" and saved["client_id"] == "contact"
-            assert (await second.receive_json_from())["message"] == PERSON_CONTACT_SAVED
+            assert (await second.receive_json_from())["message"] == PERSON_CONTACT_SAVED["en"]
             await second.send_json_to(contact)
             assert await second.receive_json_from() == saved
             assert await second.receive_nothing()
@@ -463,3 +464,68 @@ def test_retry_at_last_allowed_question_does_not_consume_another(consumer, chat,
     assert consumer.send_json.call_args.args[0]["message"] == "nine"
     warning.assert_called_once_with(chat.user.email, 1, 1)
     assert Message.objects.filter(message_type="HUMAN").count() == 1
+
+
+@pytest.mark.django_db
+def test_language_is_remembered_even_when_answering_fails(consumer, chat, mocker, alert):
+    chat.reply_languages = ["pl"]
+    chat.save()
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("knowledge", "x", "pl"))
+    mocker.patch("adey_apps.rag.router.RagPass").return_value.run.side_effect = RuntimeError("openai down")
+    consumer.connect()
+    say(consumer, "ile trwa dostawa?", "halo?")
+    assert Message.objects.get(message="ile trwa dostawa?").language == "pl"
+    reply = PERSON_REPLY_PREFIX["repeated_failure"]["pl"] + PERSON_AWAY["pl"]
+    assert consumer.send_json.call_args.args[0]["message"] == reply
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("query, language", [(b"lang=pl", "pl"), (b"", "en"), (b"lang=xx", "en")])
+def test_greets_in_the_widget_language_once(consumer, query, language):
+    consumer.scope["query_string"] = query
+    consumer.connect()
+    greeting = Message.objects.get()
+    assert (greeting.message, greeting.language) == (STANDARD_GREETING[language], language)
+    assert consumer.send_json.call_args.args[0]["message"] == STANDARD_GREETING[language]
+
+    consumer.connect()
+    assert Message.objects.count() == 1
+
+
+def reconnect(consumer):
+    consumer.scope["query_string"] = b"lang=pl"
+    consumer.connect()
+
+
+def switch(consumer):
+    consumer.receive_json({"type": "language", "lang": "pl"})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", [reconnect, switch])
+def test_unanswered_greeting_follows_the_widget_language(consumer, chat, change):
+    chat.reply_languages = ["pl"]
+    chat.save()
+    consumer.connect()
+    change(consumer)
+    greeting = Message.objects.get()
+    assert (greeting.message, greeting.language) == (STANDARD_GREETING["pl"], "pl")
+    assert chat.session_language("session-1") == "pl"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", [reconnect, switch])
+def test_answered_greeting_stays(consumer, mocker, change):
+    mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("nine"))
+    consumer.connect()
+    say(consumer, "hours?")
+    change(consumer)
+    assert Message.objects.order_by("id").first().message == STANDARD_GREETING["en"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("lang", ["xx", None, ["pl"], {}])
+def test_unknown_language_changes_nothing(consumer, lang):
+    consumer.connect()
+    consumer.receive_json({"type": "language", "lang": lang})
+    assert Message.objects.get().language == "en"

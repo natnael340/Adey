@@ -24,6 +24,8 @@ export type WidgetSettingsType = {
   intro_text: string;
   widget_language: string;
   widget_position: string;
+  reply_languages: string[];
+  greetings: Record<string, string>;
 };
 
 export type ChatDetailType = {
@@ -225,6 +227,14 @@ export type ResponseErrorType = {
 export type UserType = {
   email: string;
   is_verified: boolean;
+  // optional while a backend without workspaces can still answer
+  workspaces?: WorkspaceType[];
+  suggested_workspace_name?: string;
+};
+
+export type WorkspaceType = {
+  identifier: string;
+  name: string;
 };
 
 export type SessionMessageType = {

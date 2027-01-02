@@ -8,6 +8,7 @@ from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTAC
 from adey_apps.rag.handoff import _push, is_handed_off
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices, PersonRequest, PersonRequestReason
 from adey_apps.rag.tasks import send_person_alert
+from adey_apps.users.models import WorkspaceMember
 
 logger = logging.getLogger(__name__)
 
@@ -15,13 +16,14 @@ ALERT_AGAIN_AFTER = timedelta(hours=1)
 SEEN_WITHIN = timedelta(seconds=120)  # two missed updates from the dashboard socket
 
 
-def owner_group(user_id: int) -> str:
-    return f"owner.{user_id}"
+def workspace_group(workspace_id: int) -> str:
+    return f"workspace.{workspace_id}"
 
 
 def team_is_available(chat: Chat) -> bool:
-    seen_at = chat.user.dashboard_seen_at
-    return seen_at is not None and now() - seen_at < SEEN_WITHIN
+    return WorkspaceMember.objects.filter(
+        workspace_id=chat.workspace_id, dashboard_seen_at__gt=now() - SEEN_WITHIN
+    ).exists()
 
 
 def open_request(chat: Chat, session_id: str) -> PersonRequest | None:
@@ -32,10 +34,13 @@ def recently_alerted(request: PersonRequest | None) -> bool:
     return request is not None and now() - request.alerted_at < ALERT_AGAIN_AFTER
 
 
-def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "") -> str:
-    """Alerts the owner that a customer needs a person and returns what to tell the customer."""
+def request_person(
+    chat: Chat, session_id: str, reason: str, *, contact: str = "", language: str | None = None
+) -> str:
+    """Alerts the team that a customer needs a person and returns what to tell the customer."""
+    language = language or chat.session_language(session_id)
     if is_handed_off(chat, session_id):
-        return PERSON_AVAILABLE
+        return PERSON_AVAILABLE[language]
     alert = {"reason": reason, "alerted_at": now()}
     request, created = PersonRequest.objects.get_or_create(
         chat=chat, session_id=session_id, defaults={**alert, "contact": contact}
@@ -45,13 +50,13 @@ def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "
         push_waiting(chat, session_id, True)
         _queue_alert(request)
     if request.contact:
-        return PERSON_CONTACT_SAVED
-    chat.user.refresh_from_db(fields=["dashboard_seen_at"])
-    return PERSON_REPLY_PREFIX.get(reason, "") + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)
+        return PERSON_CONTACT_SAVED[language]
+    prefix = PERSON_REPLY_PREFIX[reason][language] if reason in PERSON_REPLY_PREFIX else ""
+    return prefix + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)[language]
 
 
 def note_failure(question: Message) -> str | None:
-    """Marks a question Adey couldn't answer. On the second in a row, alerts the owner and returns the reply."""
+    """Marks a question Adey couldn't answer. On the second in a row, alerts the team and returns the reply."""
     chat, session_id = question.chat, question.session_id
     Message.objects.filter(pk=question.pk).update(unanswered=True)
     previous = Message.objects.filter(
@@ -63,7 +68,9 @@ def note_failure(question: Message) -> str | None:
     return None
 
 
-def save_contact(chat: Chat, session_id: str, text: str, *, after_commit: bool = False) -> str:
+def save_contact(
+    chat: Chat, session_id: str, text: str, *, after_commit: bool = False, language: str | None = None
+) -> str:
     request = open_request(chat, session_id)
     if request:
         request.contact = text
@@ -72,7 +79,7 @@ def save_contact(chat: Chat, session_id: str, text: str, *, after_commit: bool =
             transaction.on_commit(lambda: _queue_alert(request))
         else:
             _queue_alert(request)
-    return PERSON_CONTACT_SAVED
+    return PERSON_CONTACT_SAVED[language or chat.session_language(session_id)]
 
 
 def close_request(chat: Chat, session_id: str) -> None:
@@ -82,7 +89,7 @@ def close_request(chat: Chat, session_id: str) -> None:
 
 
 def push_waiting(chat: Chat, session_id: str, waiting: bool) -> None:
-    _push(owner_group(chat.user_id), {
+    _push(workspace_group(chat.workspace_id), {
         "type": "waiting",
         "bot_slug": chat.slug,
         "session_id": session_id,

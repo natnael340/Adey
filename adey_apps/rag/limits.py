@@ -4,7 +4,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
+from adey_apps.rag.constants import NOBODY_YET, PERSON_CONTACT_SAVED
 from adey_apps.rag.delivery import reclaim
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
 from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest, PersonRequestReason
@@ -18,11 +18,11 @@ logger = logging.getLogger(__name__)
 def receive_question(chat, session_id: str, text: str, *, client_id=None) -> tuple[Message, bool]:
     """Return the saved message and whether the assistant should answer."""
     with transaction.atomic():
-        # Serialize requests across the owner's bots, without locking the shared plan.
+        # Serialize requests across the workspace's bots, without locking the shared plan.
         subscription = (
             Subscription.objects.select_for_update(of=("self",))
-            .select_related("plan", "user")
-            .filter(user_id=chat.user_id).first()
+            .select_related("plan")
+            .filter(workspace_id=chat.workspace_id).first()
         )
         visitor = {"chat": chat, "session_id": session_id, "message_type": MessageTypeChoices.HUMAN}
         if client_id:
@@ -37,7 +37,7 @@ def receive_question(chat, session_id: str, text: str, *, client_id=None) -> tup
 
         month_start = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         used = Message.objects.filter(
-            chat__user_id=chat.user_id, message_type=MessageTypeChoices.HUMAN, created__gte=month_start
+            chat__workspace_id=chat.workspace_id, message_type=MessageTypeChoices.HUMAN, created__gte=month_start
         ).count()
         limit = subscription.plan.max_request_per_month if subscription else 0
         # Deleting a bot can bring the count below a threshold we've already announced.
@@ -56,9 +56,10 @@ def receive_question(chat, session_id: str, text: str, *, client_id=None) -> tup
         push_message(question)
     if notify:
         try:
-            send_usage_warning.delay(subscription.user.email, used, limit)
+            for email in chat.workspace.members.values_list("email", flat=True):
+                send_usage_warning.delay(email, used, limit)
         except Exception:
-            logger.exception("Could not queue monthly usage warning for owner %s", chat.user_id)
+            logger.exception("Could not queue monthly usage warning for workspace %s", chat.workspace_id)
 
     if not is_handed_off(chat, session_id):
         if used <= limit:
@@ -113,8 +114,8 @@ def _pass_to_team(question: Message) -> Message:
             .order_by("-id").values_list("message", flat=True).first()
         )
         if waiting.contact:
-            reply = PERSON_CONTACT_SAVED
-        elif last and last.endswith((PERSON_AVAILABLE, PERSON_AWAY)):
+            reply = PERSON_CONTACT_SAVED[chat.session_language(session_id)]
+        elif last and last.endswith(NOBODY_YET):
             return question
         if last == reply:
             return question

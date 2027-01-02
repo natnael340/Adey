@@ -7,9 +7,12 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettingsType = {
   intro_text: "Hello! How can I assist you today?",
   widget_language: "en",
   widget_position: "right",
+  reply_languages: ["en", "pl", "am"],
+  greetings: {},
 };
 export const WIDGET_LANGUAGES = {
   en: "English",
+  pl: "Polski",
   am: "አማርኛ",
   ar: "العربية",
   es: "Español",

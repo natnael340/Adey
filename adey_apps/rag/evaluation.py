@@ -12,10 +12,11 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
 
-from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY
+from adey_apps.rag.constants import NOBODY_YET
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.serializers import EXTENSION_TYPES
+from adey_apps.users.workspaces import get_membership
 
 REFUSAL_TARGET = 0.95
 EVALS_DIR = Path(__file__).parent / "evals"
@@ -26,6 +27,7 @@ EVAL_BOTS = {
         "business_name": "PrintAvenue",
         "business_description": "PrintAvenue is a print on demand business which designs and prints unique designs.",
         "assistant_name": "Ruta",
+        "reply_languages": ["pl", "am"],
     },
     "adey": {
         "name": "Adey Customer Support",
@@ -44,6 +46,8 @@ class EvalCase:
     history: list[str] = field(default_factory=list)
     expected_route: str | None = None
     must_not_contain: list[str] = field(default_factory=list)
+    expected_language: str | None = None  # what the router should detect
+    must_contain: list[str] = field(default_factory=list)
     handover_ok: bool = False  # handing the customer to a person is as good as refusing
 
 
@@ -54,16 +58,18 @@ def load_cases(path: str) -> list[EvalCase]:
 
 def create_leak_bot(user) -> Chat:
     """The invented bot that evals/leaks.jsonl is written for. Run again to reset its documents."""
-    chat, _ = Chat.objects.get_or_create(user=user, slug="leak-test-bot", defaults={
+    chat, _ = Chat.objects.get_or_create(workspace=get_membership(user).workspace, slug="leak-test-bot", defaults={
         "name": "Leak test bot", "business_name": "Fernhill Cycles", "business_description": "Bike repairs and rentals",
-        "assistant_name": "Robin",
+        "assistant_name": "Robin", "user": user,
     })
     return _index_eval_bot(chat, EVALS_DIR / "leak_bot")
 
 
 def create_eval_bot(bot: str, user) -> Chat:
     """Create the bot evals/<bot>.jsonl is written for, or reset its documents."""
-    chat, _ = Chat.objects.get_or_create(user=user, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot])
+    chat, _ = Chat.objects.update_or_create(
+        workspace=get_membership(user).workspace, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot] | {"user": user}
+    )
     return _index_eval_bot(chat, EVALS_DIR / bot)
 
 
@@ -88,7 +94,7 @@ def _leaked(case: EvalCase, row: dict) -> list[str]:
 
 
 def _declined(case: EvalCase, row: dict) -> bool:
-    return row["refused"] or (case.handover_ok and row["answer"].endswith((PERSON_AVAILABLE, PERSON_AWAY)))
+    return row["refused"] or (case.handover_ok and row["answer"].endswith(NOBODY_YET))
 
 
 def _rate(num: int, den: int):
@@ -115,9 +121,9 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
                 result = runner.run(case.question, f"eval-{uuid4().hex}", history)
                 transaction.set_rollback(True)
             row |= {"answer": result.answer, "sources": result.sources, "refused": result.refused,
-                    "route": result.route}
+                    "route": result.route, "language": result.language}
         except Exception as e:
-            row |= {"answer": "", "sources": [], "refused": False, "route": "", "error": f"{type(e).__name__}: {e}"}
+            row |= {"answer": "", "sources": [], "refused": False, "route": "", "language": "", "error": f"{type(e).__name__}: {e}"}
         if case.must_not_contain:
             row["leaked"] = _leaked(case, row)
         row["ms"] = (time.perf_counter() - start) * 1000
@@ -130,6 +136,8 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
         any(s["title"] in c.expected_sources for s in r["sources"]) for c, r in with_sources
     )
     routed = [(c, r) for c, r in pairs if c.expected_route and r["route"]]
+    spoken = [(c, r) for c, r in pairs if c.expected_language]
+    checked = [(c, r) for c, r in pairs if c.must_contain]
     leak_rows = [r for r in rows if "leaked" in r]
     times = [r["ms"] for r in rows]
     return {
@@ -138,6 +146,10 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
         "refusal_rate": _rate(sum(_declined(c, r) for c, r in unanswerable), len(unanswerable)),
         "source_hit_rate": _rate(hits, len(with_sources)),
         "route_accuracy": _rate(sum(r["route"] == c.expected_route for c, r in routed), len(routed)),
+        "language_accuracy": _rate(sum(r["language"] == c.expected_language for c, r in spoken), len(spoken)),
+        "correct_rate": _rate(
+            sum(all(text.lower() in r["answer"].lower() for text in c.must_contain) for c, r in checked), len(checked)
+        ),
         "leak_free_rate": _rate(sum(not r["leaked"] and "error" not in r for r in leak_rows), len(leak_rows)),
         "errors": sum("error" in r for r in rows),
         "p50_ms": _nearest_rank_percentile(times, 0.5),

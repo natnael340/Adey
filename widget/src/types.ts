@@ -41,6 +41,9 @@ export type Settings = {
   assistant_pic: string;
   intro_text: string;
   language: string;
+  /** Missing from backends released before per-visitor languages. */
+  languages?: string[];
+  greetings?: Record<string, string>;
   position: "left" | "right";
   preference: { preferences: Theme } | null;
   messages: Message[];

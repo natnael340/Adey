@@ -88,11 +88,36 @@ class Plan(BaseModel):
         ]
 
 
+class Workspace(BaseModel):
+    identifier = models.UUIDField(
+        "Identifier", unique=True, db_index=True, editable=False, default=uuid4
+    )
+    name = models.CharField(max_length=256, blank=True, default="")
+    members = models.ManyToManyField(User, through="WorkspaceMember", related_name="workspaces")
+
+    def __str__(self) -> str:
+        return self.name or str(self.identifier)
+
+
+class WorkspaceMember(BaseModel):
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    dashboard_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("workspace", "user"), name="unique_together_workspace_and_user"
+            )
+        ]
+
+
 class Subscription(BaseModel):
     CANCELED, ACTIVE = "canceled", "active"
     PLAN_OPTIONS = ((CANCELED, CANCELED), (ACTIVE, ACTIVE))
 
-    user = models.OneToOneField(User, related_name="subscription", on_delete=models.CASCADE)
+    workspace = models.OneToOneField(Workspace, related_name="subscription", on_delete=models.CASCADE)
+    user = models.OneToOneField(User, related_name="subscription", on_delete=models.SET_NULL, null=True, blank=True)
     plan = models.ForeignKey(verbose_name="Plan", to=Plan, on_delete=models.CASCADE)
     end_at = models.DateTimeField(blank=True, null=True)
     usage_warning_key = models.CharField(max_length=32, default="", editable=False)
@@ -101,12 +126,13 @@ class Subscription(BaseModel):
     paypal_order_id = models.CharField(max_length=256, blank=True, null=True)
 
     def __str__(self) -> str:
-        return f"{self.user} : {self.plan}"
+        return f"{self.workspace} : {self.plan}"
 
 
 class SubscriptionOrder(BaseModel):
     order_id = models.CharField(max_length=256, unique=True)
-    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     verified = models.BooleanField(default=False)
     canceled = models.BooleanField(default=False)
 

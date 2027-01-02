@@ -6,9 +6,9 @@ from django.utils import timezone
 
 from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
 from adey_apps.rag.limits import contact_key, receive_question
-from adey_apps.rag.models import Message
+from adey_apps.rag.models import Chat, Message
 from adey_apps.rag.person_request import open_request, request_person
-from adey_apps.users.models import Plan
+from adey_apps.users.models import Plan, Subscription, Workspace, WorkspaceMember
 
 
 @pytest.mark.django_db
@@ -34,6 +34,44 @@ def test_monthly_warnings_across_bots(chat, chat_factory, subscribe_owner, mailo
     assert len(mailoutbox) == 4
     assert all(mail.to == [chat.user.email] for mail in mailoutbox)
     assert all(mail.subject == "A customer is waiting for a person" for mail in mailoutbox[2:])
+
+
+@pytest.mark.django_db
+def test_usage_is_counted_per_workspace(chat, chat_factory, subscribe_owner, mailoutbox, settings):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    subscribe_owner(chat, 1)
+    second = Workspace.objects.create(name="Second")
+    second.members.add(chat.user)
+    Subscription.objects.create(workspace=second, plan=chat.workspace.subscription.plan)
+    chat_b = chat_factory(user=chat.user, workspace=second)
+
+    assert receive_question(chat, "a", "one")[1]
+    assert not receive_question(chat, "a", "two")[1]
+    assert receive_question(chat_b, "a", "one")[1]
+    assert not receive_question(chat_b, "a", "two")[1]
+
+
+@pytest.mark.django_db
+def test_every_member_is_warned(chat, user_factory, subscribe_owner, mocker):
+    subscribe_owner(chat, 1)
+    colleague = user_factory()
+    chat.workspace.members.add(colleague)
+    queue = mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
+    receive_question(chat, "a", "hello")
+    assert queue.call_count == 2
+    queue.assert_has_calls([mocker.call(chat.user.email, 1, 1), mocker.call(colleague.email, 1, 1)], any_order=True)
+
+
+@pytest.mark.django_db
+def test_chat_goes_on_after_the_owner_is_deleted(chat, subscribe_owner, mailoutbox, settings):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    subscribe_owner(chat, 1)
+    chat.user.delete()
+    chat = Chat.objects.get(pk=chat.pk)
+    assert receive_question(chat, "a", "one")[1]
+    assert not receive_question(chat, "a", "two")[1]
+    assert open_request(chat, "a")
+    assert not mailoutbox
 
 
 @pytest.mark.django_db
@@ -151,26 +189,25 @@ def test_contact_over_limit(chat, subscribe_owner, settings, mailoutbox, mocker,
     mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     subscribe_owner(chat, int(person_first))
     if online:
-        chat.user.dashboard_seen_at = timezone.now()
-        chat.user.save(update_fields=["dashboard_seen_at"])
+        WorkspaceMember.objects.filter(workspace=chat.workspace).update(dashboard_seen_at=timezone.now())
     first, allowed = receive_question(chat, "a", "Can I talk to someone?")
     assert allowed == person_first
     if person_first:
         reply = request_person(chat, "a", "human_request")
         first = Message.objects.create(chat=chat, session_id="a", message_type="AI", message=reply)
-    assert first.message == (PERSON_AVAILABLE if online else PERSON_AWAY)
+    assert first.message == (PERSON_AVAILABLE["en"] if online else PERSON_AWAY["en"])
 
     receive_question(chat, "a", "My order number is 10482213")
     assert not open_request(chat, "a").contact
     notice, allowed = receive_question(chat, "a", contact)
-    assert not allowed and notice.message == PERSON_CONTACT_SAVED
+    assert not allowed and notice.message == PERSON_CONTACT_SAVED["en"]
     assert open_request(chat, "a").contact == contact
     assert len(mailoutbox) == 2
     assert mailoutbox[-1].to == [chat.user.email]
     assert contact in mailoutbox[-1].body
     receive_question(chat, "a", "thanks")
     assert len(mailoutbox) == 2
-    assert Message.objects.filter(message=PERSON_CONTACT_SAVED).count() == 1
+    assert Message.objects.filter(message=PERSON_CONTACT_SAVED["en"]).count() == 1
 
 
 @pytest.mark.django_db
@@ -188,7 +225,7 @@ def test_limit_after_ordinary_answer_with_open_request(chat, subscribe_owner, mo
     assert receive_question(chat, "a", "Hours?")[1]
     Message.objects.create(chat=chat, session_id="a", message_type="AI", message="Nine to five.")
     notice, allowed = receive_question(chat, "a", "And tomorrow?")
-    assert not allowed and notice.message == PERSON_AWAY
+    assert not allowed and notice.message == PERSON_AWAY["en"]
     receive_question(chat, "a", "Can I talk to a person?")
     assert Message.objects.filter(message_type="SYSTEM").count() == 1
     assert alert.delay.call_count == (2 if new_month else 1)
@@ -200,7 +237,7 @@ def test_contact_in_first_blocked_message(chat, subscribe_owner, settings, mailo
     mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     subscribe_owner(chat, 0)
     notice, _ = receive_question(chat, "a", "Call me on 0911 223344")
-    assert notice.message == PERSON_CONTACT_SAVED
+    assert notice.message == PERSON_CONTACT_SAVED["en"]
     assert open_request(chat, "a").contact == "Call me on 0911 223344"
     assert len(mailoutbox) == 1
     assert "0911 223344" in mailoutbox[0].body
@@ -249,12 +286,12 @@ def test_over_limit_contact_correction(chat, subscribe_owner, settings, mailoutb
         ("Call +251\u00a0911\u2011223\u2011344", "+251 911-223-344"),
     ], start=1):
         notice, _ = receive_question(chat, "a", contact)
-        assert notice.message == PERSON_CONTACT_SAVED
+        assert notice.message == PERSON_CONTACT_SAVED["en"]
         assert contact in mailoutbox[-1].body
         receive_question(chat, "a", repeat)
         assert open_request(chat, "a").contact == contact
         assert len(mailoutbox) == count + 1
-        assert Message.objects.filter(message=PERSON_CONTACT_SAVED).count() == count
+        assert Message.objects.filter(message=PERSON_CONTACT_SAVED["en"]).count() == count
 
 
 @pytest.mark.django_db(transaction=True)
@@ -269,3 +306,16 @@ def test_correction_is_committed_before_alert(chat, subscribe_owner, mocker):
     alert.delay.side_effect = lambda pk: committed.append(connection.get_autocommit())
     receive_question(chat, "a", "sam@example.com")
     assert committed == [True]
+
+
+@pytest.mark.django_db
+def test_polish_customer_over_the_limit_gets_one_polish_notice(chat, subscribe_owner, mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    subscribe_owner(chat, limit=0)
+    chat.reply_languages = ["pl"]
+    chat.save()
+    Message.objects.create(chat=chat, session_id="a", message="ile?", message_type="HUMAN", language="pl")
+    for text in ("halo?", "jest tam ktoś?"):
+        receive_question(chat, "a", text)
+    notices = Message.objects.filter(chat=chat, message_type="SYSTEM")
+    assert [n.message for n in notices] == [PERSON_AWAY["pl"]]

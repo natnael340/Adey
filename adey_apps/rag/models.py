@@ -7,7 +7,7 @@ from uuid import uuid4
 from jsonschema import validate
 from adey_apps.adey_commons.models import BaseModel
 from adey_apps.rag.skills.base import validate_skill_config
-from adey_apps.rag.constants import WIDGET_PREFERENCE_SCHEMA
+from adey_apps.rag.constants import STANDARD_GREETING, WIDGET_PREFERENCE_SCHEMA
 from adey_apps.rag.fields import EncryptedJSONField
 
 # Create your models here.
@@ -82,6 +82,7 @@ class Chat(BaseModel):
 
     class WidgetLanguageChoices(models.TextChoices):
         ENGLISH = "en", "English"
+        POLISH = "pl", "Polski"
         AMHARIC = "am", "አማርኛ"
         ARABIC = "ar", "العربية"
         SPANISH = "es", "Español"
@@ -103,19 +104,25 @@ class Chat(BaseModel):
     assistant_characters = models.ManyToManyField(verbose_name="Assistant Characters", to=AssistantCharacter, blank=True)
     assistant_role = models.CharField(max_length=256, blank=True)
     allowed_urls = ArrayField(models.URLField(max_length=255), blank=True, default=list)
-    intro_text = models.TextField(default="Hello! How can I assist you today?")
-    user = models.ForeignKey(to="users.User", on_delete=models.CASCADE)
+    intro_text = models.TextField(default=STANDARD_GREETING["en"])
+    workspace = models.ForeignKey(to="users.Workspace", on_delete=models.CASCADE)
+    user = models.ForeignKey(to="users.User", on_delete=models.SET_NULL, null=True, blank=True)
     status = models.CharField("Status", max_length=8, choices=StatusChoices.choices, default="prepared")
     widget_preference = models.ForeignKey(
         to="rag.WidgetPreference", on_delete=models.SET_NULL, blank=True, null=True
     )
     widget_language = models.CharField(max_length=5, choices=WidgetLanguageChoices.choices, default=WidgetLanguageChoices.ENGLISH)
     widget_position = models.CharField(max_length=5, choices=WidgetPositionChoices.choices, default=WidgetPositionChoices.RIGHT)
+    reply_languages = ArrayField(
+        models.CharField(max_length=5, choices=WidgetLanguageChoices.choices), blank=True, default=list
+    )
+    # by language code; intro_text is the greeting in widget_language
+    greetings = models.JSONField(blank=True, default=dict)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=("slug", "user"), name="unique_together_slug_and_user"
+                fields=("slug", "workspace"), name="unique_together_slug_and_workspace"
             )
         ]
 
@@ -126,6 +133,21 @@ class Chat(BaseModel):
     
     def __str__(self) -> str:
         return self.slug
+
+    @property
+    def languages(self) -> list[str]:
+        return list(dict.fromkeys([self.widget_language, *self.reply_languages]))
+
+    def greeting(self, language: str) -> str:
+        text = self.intro_text if language == self.widget_language else self.greetings.get(language, "")
+        if not text.strip() or text in STANDARD_GREETING.values():
+            return STANDARD_GREETING[language]
+        return text
+
+    def session_language(self, session_id: str) -> str:
+        """The last language that was clear in this conversation, or the default."""
+        known = self.message_set.filter(session_id=session_id, language__in=self.languages)
+        return known.order_by("-id").values_list("language", flat=True).first() or self.widget_language
 
 
 class Message(BaseModel):
@@ -140,6 +162,8 @@ class Message(BaseModel):
     client_id = models.CharField(max_length=64, null=True, blank=True)
     sources = models.JSONField(default=list, blank=True)
     delivery = models.CharField(max_length=12, default="", blank=True)
+    # what the customer wrote in, blank when unclear; on the greeting, the widget's language
+    language = models.CharField(max_length=5, default="", blank=True)
 
     class Meta:
         constraints = [

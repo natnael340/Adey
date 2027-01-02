@@ -44,7 +44,7 @@ def test_rag_pass_keeps_fixed_refusal(db, chat, settings, mocker):
     settings.AGENT_DEFAULT_PASS = "rag"
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
     result = answer(chat, "s", "hello")
-    assert result == PassResult(RAG_REFUSAL.format(company_name=chat.business_name), refused=True)
+    assert result == PassResult(RAG_REFUSAL["en"].format(company_name=chat.business_name), refused=True)
 
 
 def test_recent_history_skips_notices_and_the_current_question(db, chat):

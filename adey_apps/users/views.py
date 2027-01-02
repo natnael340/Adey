@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timedelta
 
 from rest_framework import status
-from rest_framework.generics import GenericAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, RetrieveAPIView, UpdateAPIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -15,9 +15,10 @@ from django_filters import rest_framework as filters
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from adey_apps.users.models import User, Plan, TokenGenerationLog
-from adey_apps.users.serializers import AdTokenObtainPairSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer
+from adey_apps.users.serializers import AdTokenObtainPairSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer, WorkspaceSerializer
 from adey_apps.users.utils import AESCipher, send_email_verification_email, send_password_reset_email
 from adey_apps.users.tokens import account_activation_token
+from adey_apps.users.workspaces import request_workspace
 
 
 logger = logging.getLogger(__name__)
@@ -177,7 +178,7 @@ class SubscriptionApiView(RetrieveAPIView, GenericAPIView):
     serializer_class = SubscriptionSerializer
 
     def get_object(self):
-        return self.request.user.subscription
+        return request_workspace(self.request).subscription
         
 
 class UserDetailView(RetrieveAPIView, GenericAPIView):
@@ -186,3 +187,12 @@ class UserDetailView(RetrieveAPIView, GenericAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class WorkspaceView(UpdateAPIView):
+    permission_classes = (IsAuthenticated,)
+    serializer_class = WorkspaceSerializer
+    http_method_names = ["patch", "options"]
+
+    def get_object(self):
+        return request_workspace(self.request)
