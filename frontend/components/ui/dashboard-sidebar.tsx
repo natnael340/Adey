@@ -34,6 +34,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
+  allows,
   browserWorkspace,
   currentWorkspace,
   pageWorkspace,
@@ -44,10 +45,10 @@ import WorkspaceSwitcher from "@/app/dashboard/components/WorkspaceSwitcher";
 import { WorkspaceType } from "@/app/types/types";
 
 const BUILD_FEATURES = [
-  { title: "Dashboard", icon: LayoutGrid, href: "/dashboard" },
-  { title: "Bots", icon: Bot, href: "/dashboard/bots" },
-  { title: "Messages", icon: MessageCircle, href: "/dashboard/messages" },
-];
+  { title: "Dashboard", icon: LayoutGrid, href: "/dashboard", access: "can_manage_bots" },
+  { title: "Bots", icon: Bot, href: "/dashboard/bots", access: "can_manage_bots" },
+  { title: "Messages", icon: MessageCircle, href: "/dashboard/messages", access: "can_chat" },
+] as const;
 
 type PropType = {
   username: string;
@@ -66,6 +67,7 @@ export function DashboardSidebar({
 }: PropType) {
   const pathname = usePathname();
   const current = workspaces && currentWorkspace(workspaces, selectedWorkspace);
+  const canRename = current && allows(current, "is_admin");
   const [naming, setNaming] = useState(current?.name === "");
   const renameChosen = useRef(false);
 
@@ -142,7 +144,9 @@ export function DashboardSidebar({
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
-                {BUILD_FEATURES.map((item) => (
+                {BUILD_FEATURES.filter(({ access }) =>
+                  allows(current, access)
+                ).map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton
                       asChild
@@ -205,7 +209,7 @@ export function DashboardSidebar({
                     renameChosen.current = false;
                   }}
                 >
-                  {current && (
+                  {canRename && (
                     <DropdownMenuItem
                       onClick={() => {
                         renameChosen.current = true;
@@ -231,7 +235,7 @@ export function DashboardSidebar({
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      {current && (
+      {canRename && (
         <WorkspaceNameDialog
           workspace={current}
           suggestedName={suggestedWorkspaceName}

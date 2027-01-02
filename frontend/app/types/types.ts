@@ -230,10 +230,12 @@ export type UserType = {
   suggested_workspace_name?: string;
 };
 
+export type Access = "is_admin" | "can_chat" | "can_manage_bots";
+
 export type WorkspaceType = {
   identifier: string;
   name: string;
-};
+} & { [access in Access]?: boolean };
 
 export type SessionMessageType = {
   id: number;

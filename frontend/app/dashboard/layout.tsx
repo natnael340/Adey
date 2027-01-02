@@ -2,8 +2,7 @@ import React from "react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { DashboardSidebar } from "@/components/ui/dashboard-sidebar";
 import { cookies } from "next/headers";
-import Api from "../components/Api";
-import { authToken } from "../components/protected_api";
+import { authToken, currentUser } from "../components/protected_api";
 import { WORKSPACE_COOKIE } from "../components/workspace";
 
 type Props = {
@@ -11,8 +10,7 @@ type Props = {
 };
 async function layout({ children }: Props) {
   const token = await authToken();
-  // Sent without a workspace, so a bad cookie can't hide the list needed to recover from it.
-  const user = await new Api(token).get_user_info().catch(() => null);
+  const user = await currentUser();
 
   return (
     <SidebarProvider>

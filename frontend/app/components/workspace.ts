@@ -1,4 +1,4 @@
-import { WorkspaceType } from "../types/types";
+import { Access, WorkspaceType } from "../types/types";
 
 export const WORKSPACE_COOKIE = "adey_workspace";
 
@@ -26,6 +26,12 @@ export const currentWorkspace = (
   selected
     ? workspaces.find(({ identifier }) => identifier === selected)
     : workspaces[0];
+
+// A backend that doesn't send the field yet allows everything; the API still decides.
+export const allows = (
+  workspace: WorkspaceType | undefined,
+  access: Access
+): boolean => workspace?.[access] !== false;
 
 export const workspaceName = (workspace: WorkspaceType) =>
   workspace.name || "My workspace";

@@ -11,6 +11,7 @@ import {
 } from "@/app/types/types";
 
 const LOGIN_FAILED = 4401;
+const ACCESS_REMOVED = 4403;
 const EMPTY = {
   key: "",
   messages: [] as SessionMessageType[],
@@ -67,9 +68,12 @@ export default function useAgentSocket(
           );
         else getWebSocket()?.close();
       },
-      onClose: (event) =>
-        setStatus(event.code === LOGIN_FAILED ? "loggedOut" : "reconnecting"),
-      shouldReconnect: (event) => event.code !== LOGIN_FAILED,
+      onClose: (event) => {
+        if (event.code === ACCESS_REMOVED) window.location.assign("/dashboard");
+        setStatus(event.code === LOGIN_FAILED ? "loggedOut" : "reconnecting");
+      },
+      shouldReconnect: (event) =>
+        event.code !== LOGIN_FAILED && event.code !== ACCESS_REMOVED,
       reconnectInterval: 3000,
       reconnectAttempts: Infinity,
       onMessage: (event) => {

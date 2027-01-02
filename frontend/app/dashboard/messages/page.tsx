@@ -1,6 +1,12 @@
 import React from "react";
 import ChatContext from "@/app/hooks/ChatContext";
-import { authApi, authToken } from "@/app/components/protected_api";
+import {
+  authApi,
+  authToken,
+  requireAccess,
+  userWorkspace,
+} from "@/app/components/protected_api";
+import { allows } from "@/app/components/workspace";
 import MessagesPage from "./MessagesPage";
 import { MessageCircle } from "lucide-react";
 
@@ -9,6 +15,7 @@ interface Props {
 }
 
 const MessagesPageRoot = async ({ searchParams }: Props) => {
+  await requireAccess("can_chat");
   const { bot, session } = searchParams;
   const token = await authToken();
   const api = await authApi();
@@ -45,9 +52,11 @@ const MessagesPageRoot = async ({ searchParams }: Props) => {
           <div className="rounded-xl bg-white p-8 text-center">
             <h2 className="font-semibold">No messages yet</h2>
             <p className="mb-3">Conversations will appear here when someone chats with your bot.</p>
-            <a className="text-blue-700 underline" href="/dashboard/bots">
-              {bots.length ? "Open a bot to get installation instructions" : "Create your first bot"}
-            </a>
+            {allows(await userWorkspace(), "can_manage_bots") && (
+              <a className="text-blue-700 underline" href="/dashboard/bots">
+                {bots.length ? "Open a bot to get installation instructions" : "Create your first bot"}
+              </a>
+            )}
           </div>
         )}
       </div>

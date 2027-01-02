@@ -10,7 +10,7 @@ import { DonutChart } from "@tremor/react";
 import React from "react";
 import { stringToColor } from "../components/utils";
 import Chart from "./components/Chart";
-import { authApi } from "../components/protected_api";
+import { authApi, requireAccess } from "../components/protected_api";
 
 type StatCardProps = {
   icon: React.ReactNode;
@@ -75,6 +75,7 @@ const CustomProgressBar = ({
 };
 
 const Page = async () => {
+  await requireAccess("can_manage_bots");
   const api = await authApi();
   const data = await api.get_dashboard();
 
