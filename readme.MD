@@ -60,7 +60,8 @@ Every push to `main` runs the CI tests, builds an image (`ghcr.io/natnael340/ade
 2. start the idle backend color (`backend_blue` / `backend_green`) with the new image
 3. wait for `/health` to pass. If it doesn't, the deploy stops and the live color keeps serving
 4. point nginx at the new color (`devops/nginx/upstream/active.conf`) and reload it gracefully
-5. after a short drain, stop the old color and restart the celery worker
+5. restart `knowledge_worker`, which builds documents
+6. after a short drain, stop the old color and restart the celery worker
 
 PRs and pushes to `develop` only run checks: missing migrations, `migrate`, and `pytest`.
 

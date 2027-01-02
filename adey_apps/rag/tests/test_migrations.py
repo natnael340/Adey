@@ -8,6 +8,8 @@ from django.db import connection, migrations
 from langchain_core.documents import Document
 
 from adey_apps.rag import db as rag_db
+from adey_apps.rag.constants import DOCUMENT_NEVER_BUILT
+from adey_apps.rag.knowledge import claim
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.retrieval import hybrid_search, keyword_search
 
@@ -32,10 +34,11 @@ def test_existing_passages_stay_searchable_and_can_then_be_hidden(
 
 
 def test_previous_backend_can_still_add_documents(db, chat):
-    operations = import_module("adey_apps.rag.migrations.0038_resource_internal").Migration.operations
     with connection.cursor() as cursor:
         # tests run without migrations, so apply the database defaults to the model-built schema
-        cursor.execute(next(o.sql for o in operations if isinstance(o, migrations.RunSQL)))
+        for name in ("0038_resource_internal", "0043_background_builds"):
+            operations = import_module(f"adey_apps.rag.migrations.{name}").Migration.operations
+            cursor.execute(next(o.sql for o in operations if isinstance(o, migrations.RunSQL)))
         cursor.execute(
             "INSERT INTO rag_resource (created, updated, chat_id, name, slug, document, document_type)"
             " VALUES (now(), now(), %s, 'FAQ', 'faq', 'faq.txt', 'TXT') RETURNING is_internal, internal_hint, version",
@@ -43,6 +46,22 @@ def test_previous_backend_can_still_add_documents(db, chat):
         )
         is_internal, internal_hint, version = cursor.fetchone()
     assert (is_internal, internal_hint) == (False, "") and version
+    assert claim().slug == "faq"
+
+
+def test_release_publishes_only_documents_that_were_already_built(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    built, never = [resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open", name="f.txt")) for _ in range(2)]
+    # passages as the previous release stored them
+    rag_db.get_chunk_store().add_documents([Document(page_content="Open", metadata={
+        "chat_id": str(chat.identifier), "resource": built.slug, "version": str(built.version)})], ids=["old:0"])
+
+    import_module("adey_apps.rag.migrations.0043_background_builds").mark_built_documents(apps, None)
+
+    built.refresh_from_db(), never.refresh_from_db()
+    assert (built.build_status, built.live_version, built.internal_accepted) == ("live", built.version, True)
+    assert (never.build_status, never.build_error) == ("failed", DOCUMENT_NEVER_BUILT)
+    assert claim() is None
+    assert [c.id for c in hybrid_search(str(chat.identifier), "open")] == ["old:0"]
 
 
 @pytest.mark.django_db

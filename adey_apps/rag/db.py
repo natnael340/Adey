@@ -5,6 +5,7 @@ Each is created lazily once per process, so websocket connections, requests and
 Celery tasks all reuse the same small pools instead of opening their own.
 The SSL mode comes from PG_VECTOR_DB_URL itself (e.g. ``?sslmode=require``).
 """
+import json
 from functools import lru_cache
 
 import sqlalchemy
@@ -20,6 +21,7 @@ EMBEDDING_DIMENSIONS = 1536
 CHUNK_TABLE = "rag_chunks"
 TSV_LANG = "pg_catalog.simple"
 LOCK_TIMEOUT = "5s"
+STAGED = "staged"  # version of passages that wait for the rest of their document; no search asks for it
 
 
 def _amharic_letters() -> tuple[str, str]:
@@ -184,12 +186,21 @@ def get_chunk_store() -> PGVectorStore:
     )
 
 
-def add_chunks(chunks: list[Document], ids: list[str]) -> None:
-    """Save passages, each embedded by its English translation when it has one."""
+def stage_chunks(chunks: list[Document]) -> None:
+    """Save passages where no search sees them yet, each embedded by its English translation when it has one."""
     vectors = get_rag_embeddings().embed_documents([c.metadata.get("english", c.page_content) for c in chunks])
-    get_chunk_store().add_embeddings(
-        [c.page_content for c in chunks], vectors, metadatas=[c.metadata for c in chunks], ids=ids
-    )
+    # never overwrite: a stored passage may be live by now, if this build is outdated
+    sql = sqlalchemy.text(f"""
+        INSERT INTO {CHUNK_TABLE} (langchain_id, chat_id, content, embedding, content_tsv, langchain_metadata)
+        VALUES (:id, :chat_id, :content, CAST(:vector AS vector), to_tsvector('{TSV_LANG}', :content), CAST(:metadata AS json))
+        ON CONFLICT (langchain_id) DO NOTHING
+    """)
+    with get_vector_engine().begin() as connection:
+        connection.execute(sql, [
+            {"id": c.metadata["chunk_id"], "chat_id": c.metadata["chat_id"], "content": c.page_content,
+             "vector": "[" + ",".join(f"{x:.9g}" for x in vector) + "]", "metadata": json.dumps({**c.metadata, "version": STAGED})}
+            for c, vector in zip(chunks, vectors)
+        ])
 
 
 def stored_english(chat_id: str) -> dict[str, str]:
@@ -202,15 +213,37 @@ def stored_english(chat_id: str) -> dict[str, str]:
         return {content: english for content, english in connection.execute(sql, {"chat_id": chat_id})}
 
 
-def delete_chat_chunks(chat_id: str) -> None:
-    get_chunk_store().delete(filter={"chat_id": chat_id})
+def stored_chunk_ids(chat_id: str, slug: str) -> set[str]:
+    sql = f"SELECT langchain_id FROM {CHUNK_TABLE} WHERE chat_id = :chat_id AND langchain_metadata->>'resource' = :slug"
+    with get_vector_engine().connect() as connection:
+        return set(connection.execute(sqlalchemy.text(sql), {"chat_id": chat_id, "slug": slug}).scalars())
 
 
-def delete_stale_chat_chunks(chat_id: str, keep_ids: list[str]) -> None:
+def swap_chunks(chat_id: str, slug: str, old_version: str, metadata: dict[str, dict]) -> None:
+    """Make these stored passages the document, in one step: a search sees all of the old ones or all of the new ones."""
+    ids = list(metadata)
     with get_vector_engine().begin() as connection:
-        connection.execute(
-            sqlalchemy.text(
-                f"DELETE FROM {CHUNK_TABLE} WHERE chat_id = :chat_id AND NOT (langchain_id = ANY(:ids))"
-            ),
-            {"chat_id": chat_id, "ids": keep_ids},
-        )
+        connection.execute(sqlalchemy.text(f"""
+            DELETE FROM {CHUNK_TABLE} WHERE chat_id = :chat_id AND NOT (langchain_id = ANY(:ids))
+            AND (langchain_metadata->>'resource' = :slug OR langchain_metadata->>'version' = :old_version)
+        """), {"chat_id": chat_id, "slug": slug, "old_version": old_version, "ids": ids})
+        # merged, to keep the stored translation
+        found = connection.execute(sqlalchemy.text(f"""
+            UPDATE {CHUNK_TABLE} SET langchain_metadata = (langchain_metadata::jsonb || new.metadata::jsonb)::json
+            FROM unnest(CAST(:ids AS text[]), CAST(:metadata AS text[])) AS new(id, metadata) WHERE langchain_id = new.id
+        """), {"ids": ids, "metadata": [json.dumps(m) for m in metadata.values()]}).rowcount
+        if found != len(ids):
+            raise RuntimeError(f"{len(ids) - found} passages of {slug} are missing")
+
+
+def delete_document_chunks(chat_id: str, slug: str) -> None:
+    sql = f"DELETE FROM {CHUNK_TABLE} WHERE chat_id = :chat_id AND langchain_metadata->>'resource' = :slug"
+    with get_vector_engine().begin() as connection:
+        connection.execute(sqlalchemy.text(sql), {"chat_id": chat_id, "slug": slug})
+
+
+def delete_other_documents(chat_id: str, keep_slugs: list[str]) -> None:
+    sql = (f"DELETE FROM {CHUNK_TABLE} WHERE chat_id = :chat_id"
+           " AND NOT (coalesce(langchain_metadata->>'resource', '') = ANY(:slugs))")
+    with get_vector_engine().begin() as connection:
+        connection.execute(sqlalchemy.text(sql), {"chat_id": chat_id, "slugs": keep_slugs})

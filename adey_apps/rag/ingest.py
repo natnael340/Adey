@@ -1,23 +1,35 @@
 import csv
+import hashlib
 import html
 import io
 import json
 import re
 import unicodedata
-from collections import defaultdict
+from collections.abc import Callable
 
+from celery.exceptions import SoftTimeLimitExceeded
+from django.db import transaction
+from django.db.models import F
+from django.db.models.functions import Now
 from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 from markdownify import markdownify
 from pypdf import PdfReader
+from pypdf.errors import FileNotDecryptedError
 
-from adey_apps.rag.db import add_chunks, delete_chat_chunks, delete_stale_chat_chunks, stored_english
+from adey_apps.rag.constants import (
+    DOCUMENT_ALL_HIDDEN, DOCUMENT_LOCKED, DOCUMENT_NO_TEXT, DOCUMENT_UNREADABLE, UNCLOSED_MARKER
+)
+from adey_apps.rag.db import (
+    RAG_EMBEDDING_MODEL, delete_other_documents, stage_chunks, stored_chunk_ids, stored_english, swap_chunks
+)
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.translation import needs_english, to_english
 from adey_apps.rag.utils import clean_text
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
+BUILD_BATCH = 100  # passages between two progress updates
 
 _SEPARATOR_LINE = re.compile(r"^\|[\s:|-]*-[\s:|-]*$")
 _BRACKETS = re.compile(r"[\[［【](?P<label>[^\[\]［］【】]*)[\]］】]")
@@ -100,11 +112,23 @@ class _JsonObject(dict):
 def find_internal_hint(resource: Resource, docs: list[Document]) -> str:
     """The first phrase suggesting customers should not see this document, or an empty string."""
     if any(d.metadata.get("unclosed_internal") for d in docs):
-        return "Unclosed [internal] marker"
+        return UNCLOSED_MARKER
     match = _INTERNAL_TITLE.search(resource.name) or _LOOKS_INTERNAL.search(resource.name)
     if not match:
         match = _LOOKS_INTERNAL.search("\n".join(d.page_content for d in docs))
     return " ".join(match[0].split())[:100] if match else ""
+
+
+class UnusableDocument(Exception):
+    """Nothing can be built from this file. The message is for the owner."""
+
+
+class NeedsReview(Exception):
+    """It looks internal, and the owner has not said that customers may see it."""
+
+
+class Superseded(Exception):
+    """The document was replaced, removed or hidden while it was being built."""
 
 
 def load_resource(resource: Resource) -> list[Document]:
@@ -117,19 +141,35 @@ def load_resource(resource: Resource) -> list[Document]:
     }
     with resource.document.open("rb") as file:
         data = file.read()
-    if resource.document_type == Resource.DocumentTypeChoices.PDF:
+    try:
+        return _read_document(data, resource.document_type, metadata)
+    except SoftTimeLimitExceeded:
+        raise
+    except FileNotDecryptedError as error:
+        raise UnusableDocument(DOCUMENT_LOCKED) from error
+    except Exception as error:
+        raise UnusableDocument(DOCUMENT_UNREADABLE) from error
+
+
+def _clean(text: str) -> str:
+    """Drop what Postgres can't store: NUL, and half characters from broken PDF fonts."""
+    return text.replace("\x00", "").encode("utf-8", "ignore").decode()
+
+
+def _read_document(data: bytes, kind: str, metadata: dict) -> list[Document]:
+    if kind == Resource.DocumentTypeChoices.PDF:
         # shortcut: PDF tables are chunked as prose, use a layout-aware PDF parser if customers upload table-heavy PDFs
-        pages = ((page.extract_text() or "").replace("\f", "\n") for page in PdfReader(io.BytesIO(data)).pages)
+        pages = (_clean(page.extract_text() or "").replace("\f", "\n") for page in PdfReader(io.BytesIO(data)).pages)
         return [
             Document(page_content=text, metadata={**metadata, "page": number})
             for number, text in enumerate(strip_internal("\f".join(pages), metadata).split("\f"), start=1)
             if text.strip() or metadata.get("unclosed_internal")
         ]
-    text = data.decode("utf-8", errors="replace")
-    if resource.document_type == Resource.DocumentTypeChoices.JSON:
+    text = _clean(data.decode("utf-8", errors="replace"))
+    if kind == Resource.DocumentTypeChoices.JSON:
         parsed = json.loads(text, object_pairs_hook=_JsonObject)
-        text = strip_internal(json.dumps(parsed, indent=2, ensure_ascii=False), metadata)
-    elif resource.document_type == Resource.DocumentTypeChoices.HTML:
+        text = strip_internal(_clean(json.dumps(parsed, indent=2, ensure_ascii=False)), metadata)
+    elif kind == Resource.DocumentTypeChoices.HTML:
         # twice: comments vanish in markdownify, and markers split across tags only join up after it
         markdown = markdownify(strip_internal(text, metadata), heading_style="ATX")
         text = clean_text(strip_internal(markdown, metadata))
@@ -189,7 +229,6 @@ def _csv_table(text: str) -> tuple[str, list[str]]:
 def split_documents(docs: list[Document]) -> list[Document]:
     prose_splitter = RecursiveCharacterTextSplitter(chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
     markdown_splitter = MarkdownHeaderTextSplitter(_MD_HEADERS)
-    counters = defaultdict(int)
     chunks = []
 
     for doc in docs:
@@ -219,44 +258,80 @@ def split_documents(docs: list[Document]) -> list[Document]:
                     else:
                         bodies += split_table(*part)
             for body in bodies:
-                key = (meta["chat_id"], meta["resource"])
-                chunk_id = f"{meta['chat_id']}:{meta['resource']}:{counters[key]}"
-                counters[key] += 1
-                chunks.append(Document(
-                    page_content=f"{title}\n\n{body}",
-                    metadata={**meta, "chunk_id": chunk_id},
-                ))
+                content = f"{title}\n\n{body}"
+                # the same text embedded by the same model keeps its id, so a rebuild can reuse it
+                digest = hashlib.sha256(f"{RAG_EMBEDDING_MODEL}\n{content}".encode()).hexdigest()[:32]
+                chunk_id = f"{meta['chat_id']}:{meta['resource']}:{digest}"
+                chunks.append(Document(page_content=content, metadata={**meta, "chunk_id": chunk_id}))
     return chunks
 
 
-def add_english(chat_id: str, chunks: list[Document]) -> None:
-    """Translate the passages the embedding model can't read, reusing translations of unchanged ones."""
-    # shortcut: a build runs inside the web request (300 s at most), so very large Amharic bots need it moved to the background
+def add_english(known: dict[str, str], chunks: list[Document]) -> None:
+    """Translate the passages the embedding model can't read, reusing known translations."""
     foreign = [c for c in chunks if needs_english(c.page_content)]
-    if not foreign:
-        return
-    known = stored_english(chat_id)
     new = list(dict.fromkeys(c.page_content for c in foreign if c.page_content not in known))
-    known |= zip(new, to_english(new))
+    if new:
+        known |= zip(new, to_english(new))
     for chunk in foreign:
         chunk.metadata["english"] = known[chunk.page_content]
 
 
-def index_chat(chat: Chat) -> int:
-    docs = []
-    for resource in chat.resource_set.filter(is_internal=False):
-        loaded = load_resource(resource)
-        Resource.objects.filter(pk=resource.pk, version=resource.version).update(
-            internal_hint=find_internal_hint(resource, loaded)
-        )
-        docs.extend(loaded)
-    chunks = split_documents(docs)
-    chat_id = str(chat.identifier)
+def index_document(resource: Resource, report: Callable[[int], None] = lambda percent: None) -> int:
+    """Build one document. Its old version, if any, keeps answering until the last step."""
+    docs = load_resource(resource)
+    hint = find_internal_hint(resource, docs)
+    current = Resource.objects.filter(pk=resource.pk, version=resource.version)
+    current.update(internal_hint=hint)
+    undecided = current.filter(internal_accepted=False).exclude(live_version=F("version"))
+    if hint and hint != UNCLOSED_MARKER and undecided.update(build_status=Resource.BuildStatusChoices.REVIEW):
+        raise NeedsReview(f"{resource.name} looks internal: {hint}")
+
+    chunks = {c.metadata["chunk_id"]: c for c in split_documents(docs)}
     if not chunks:
-        delete_chat_chunks(chat_id)
-        return 0
-    ids = [c.metadata["chunk_id"] for c in chunks]
-    add_english(chat_id, chunks)
-    add_chunks(chunks, ids)
-    delete_stale_chat_chunks(chat_id, ids)
+        raise UnusableDocument(DOCUMENT_ALL_HIDDEN if hint == UNCLOSED_MARKER else DOCUMENT_NO_TEXT)
+    report(0)
+    chat_id = str(resource.chat.identifier)
+    stored = stored_chunk_ids(chat_id, resource.slug)
+    missing = [chunk for chunk_id, chunk in chunks.items() if chunk_id not in stored]
+    known = stored_english(chat_id) if any(needs_english(c.page_content) for c in missing) else {}
+    for start in range(0, len(missing), BUILD_BATCH):
+        batch = missing[start:start + BUILD_BATCH]
+        add_english(known, batch)
+        stage_chunks(batch)
+        report(100 * (start + len(batch)) // len(missing))
+    _go_live(resource, {chunk_id: chunk.metadata for chunk_id, chunk in chunks.items()})
     return len(chunks)
+
+
+def _go_live(resource: Resource, passages: dict[str, dict]) -> None:
+    with transaction.atomic():
+        # the lock makes a change by the owner wait, so an outdated build can never go live after it
+        current = Resource.objects.select_for_update().filter(
+            pk=resource.pk, version=resource.version, is_internal=False
+        ).first()
+        if current is None:
+            raise Superseded
+        swap_chunks(str(resource.chat.identifier), resource.slug, str(current.live_version), passages)
+        if current.previous_live:
+            # answers from the old version must not come back through the conversation history
+            Chat.objects.filter(pk=resource.chat_id).update(updated=Now())
+        current.queue_build()
+        current.live_version, current.build_status = current.version, Resource.BuildStatusChoices.LIVE
+        current.save(update_fields=["live_version", "build_status", "build_progress", "build_attempts", "build_error", "build_seen"])
+
+
+def index_chat(chat: Chat) -> int:
+    """Build every public document now, in this process. One that fails doesn't stop the others."""
+    total, failure, slugs = 0, None, []
+    for resource in chat.resource_set.filter(is_internal=False):
+        slugs.append(resource.slug)
+        try:
+            total += index_document(resource)
+        except NeedsReview:
+            pass
+        except Exception as error:
+            failure = failure or error
+    if failure:
+        raise failure
+    delete_other_documents(str(chat.identifier), slugs)
+    return total

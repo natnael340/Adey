@@ -88,6 +88,10 @@ INSTALLED_APPS = [
     "prettyjson",
 ]
 CELERY_RESULT_BACKEND = 'django-db'
+CELERY_BEAT_SCHEDULE = {
+    # uploads wake the builder at once; this finds documents whose message or worker was lost
+    "build-documents": {"task": "adey_apps.rag.tasks.build_documents", "schedule": 60, "options": {"expires": 60}},
+}
 SITE_ID = 1
 
 # Social account

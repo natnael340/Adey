@@ -72,7 +72,7 @@ def test_chunk_store_round_trip_and_delete_by_chat(pg_vector_db, fake_rag_embedd
     )
     [doc] = store.similarity_search("alpha", k=5, filter={"chat_id": "a"})
     assert (doc.id, doc.page_content, doc.metadata["title"]) == ("a:1", "alpha", "A")
-    rag_db.delete_chat_chunks("a")
+    rag_db.delete_other_documents("a", [])
     assert store.similarity_search("alpha", k=5, filter={"chat_id": "a"}) == []
     assert len(store.similarity_search("beta", k=5, filter={"chat_id": "b"})) == 1
 

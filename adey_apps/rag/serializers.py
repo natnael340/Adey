@@ -1,7 +1,7 @@
 import json
-import logging
 import time
 import base64
+from uuid import uuid4
 import magic
 
 from rest_framework import serializers
@@ -12,14 +12,10 @@ from django.db.models import Count
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import FileExtensionValidator
 
-from adey_apps.rag.ingest import find_internal_hint, load_resource
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, WidgetPreference, HumanHandOff
 from adey_apps.adey_commons.serializers import ManyToManyListField, SessionDefault, BotDefault
 from adey_apps.users.workspaces import request_workspace
-
-logger = logging.getLogger(__name__)
-
 
 class AssistantCharacterSerializer(serializers.ModelSerializer):
     class Meta:
@@ -158,6 +154,9 @@ EXTENSION_TYPES = {
 }
 
 
+BUILD_FIELDS = ("build_status", "build_progress", "build_error", "previous_live")
+
+
 class ResourceSerializer(serializers.ModelSerializer):
     name = serializers.CharField(max_length=256)
     slug = serializers.SlugField(max_length=256, required=False, allow_blank=True)
@@ -169,39 +168,29 @@ class ResourceSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document', "document_type", "is_internal", "internal_hint")
-        read_only_fields = ("internal_hint",)
+        fields = ('name', 'slug', 'document', "document_type", "is_internal", "internal_hint", *BUILD_FIELDS)
+        read_only_fields = ("internal_hint", *BUILD_FIELDS)
 
     
     def create(self, validated_data):
-        chat = self.context.get("request").chat
-        chat.status = "ready"
-        chat.save()
-
-        validated_data["chat"] = chat
-
-        return self.scan(super().create(validated_data))
+        return super().create(validated_data | {"chat": self.context["request"].chat})
 
     def update(self, instance, validated_data):
         # a multipart PUT turns a missing checkbox into False, which would silently publish the document
         if "is_internal" not in self.initial_data:
             validated_data.pop("is_internal", None)
-        file_changed = "document" in validated_data
+        renamed = any(validated_data.get(field, getattr(instance, field)) != getattr(instance, field) for field in ("name", "slug"))
         published = instance.is_internal and not validated_data.get("is_internal", True)
         instance = super().update(instance, validated_data)
-        if file_changed or published:
-            instance.chat.status = "ready"
-            instance.chat.save()
-        return self.scan(instance) if file_changed or "name" in validated_data else instance
-
-    def scan(self, instance):
-        try:
-            instance.internal_hint = find_internal_hint(instance, load_resource(instance))
-        except Exception:
-            # an unreadable file fails the build too, so nothing from it reaches customers
-            logger.exception("could not scan resource=%s", instance.pk)
-            instance.internal_hint = ""
-        instance.save(update_fields=["internal_hint"])
+        if renamed:
+            # the name is part of every passage
+            instance.version = uuid4()
+            instance.internal_accepted = False
+        if published:
+            instance.internal_accepted = True
+        if renamed or published:
+            instance.queue_build()
+            instance.save()
         return instance
 
     def validate(self, attrs):
@@ -244,7 +233,7 @@ class ResourceReadSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Resource
-        fields = ('name', 'slug', 'document', 'is_internal', 'internal_hint')
+        fields = ('name', 'slug', 'document', 'is_internal', 'internal_hint', *BUILD_FIELDS)
 
     def get_document(self, instance: Resource):
         return instance.document.url

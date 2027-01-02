@@ -3,6 +3,7 @@ from uuid import uuid4
 from django.db.models import Count, Exists, OuterRef
 from django.shortcuts import get_object_or_404
 from django.db.models import Max
+from django.db.models.functions import Now
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from rest_framework.viewsets import ModelViewSet, GenericViewSet, ReadOnlyModelViewSet
@@ -39,8 +40,8 @@ from adey_apps.rag.serializers import (
 )
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_handoff
 from adey_apps.rag.mixins import ChatMixin
-from adey_apps.rag.db import delete_chat_chunks
-from adey_apps.rag.ingest import index_chat
+from adey_apps.rag.db import delete_document_chunks
+from adey_apps.rag.knowledge import wake_builder
 from adey_apps.rag.models import (
     Chat, 
     ChatSkill,
@@ -56,6 +57,9 @@ from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
 from adey_apps.users.workspaces import request_workspace
+
+
+Status = Resource.BuildStatusChoices
 
 
 class ChatViewSet(ReadOnlyModelViewSet):
@@ -101,11 +105,36 @@ class ResourceViewSet(ChatMixin, ModelViewSet):
         """
         return Resource.objects.filter(chat=self.request.chat)
 
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        wake_builder()
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        if serializer.instance.is_internal:
+            self._forget(serializer.instance)
+        wake_builder()
+
     def perform_destroy(self, instance):
         super().perform_destroy(instance)
-        # A finished bot offers no rebuild, so nothing else would clear its passages.
-        if not instance.chat.resource_set.exists():
-            delete_chat_chunks(str(instance.chat.identifier))
+        self._forget(instance)
+
+    def _forget(self, resource):
+        delete_document_chunks(str(resource.chat.identifier), resource.slug)
+        # earlier answers must not bring the removed text back through the conversation history
+        Chat.objects.filter(pk=resource.chat_id).update(updated=Now())
+
+    @action(detail=True, methods=["post"])
+    def build(self, request, *args, **kwargs):
+        """Try a failed document again, or let one that looks internal go live."""
+        resource = self.get_object()
+        if not resource.is_internal and resource.build_status in (Status.FAILED, Status.REVIEW):
+            if resource.build_status == Status.REVIEW:
+                resource.internal_accepted = True
+            resource.queue_build()
+            resource.save()
+            wake_builder()
+        return Response(self.get_serializer(resource).data)
 
 
 class SkillCatalogView(APIView):
@@ -170,22 +199,18 @@ class ChatBotApiView(RetrieveAPIView):
         return response
 
 
+# Only dashboards from before background builds call this; remove it once that release is out.
 class ChatBotBuildApiView(ChatMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        try:
-            index_chat(request.chat)
-            request.chat.status = "finished"
-            request.chat.save()
-        except Chat.DoesNotExist:
-            return Response({"success": False, "message": "Chat does not exist."}, status=status.HTTP_404_NOT_FOUND)
-        except Exception as e:
-            print(e)
-            return Response({"success": False, "message": "Server error."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+        for resource in request.chat.resource_set.filter(is_internal=False, build_status=Status.FAILED):
+            resource.queue_build()
+            resource.save()
+        wake_builder()
+        request.chat.status = Chat.StatusChoices.FINISHED
+        request.chat.save()
         return Response({"success": True}, status=status.HTTP_200_OK)
-
 
 
 class ChatBotAnalytics(APIView):

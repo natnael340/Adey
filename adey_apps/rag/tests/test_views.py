@@ -7,11 +7,13 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from adey_apps.rag.constants import PERSON_AWAY, STANDARD_GREETING
+from adey_apps.rag.constants import DOCUMENT_ALL_HIDDEN, DOCUMENT_UNREADABLE, PERSON_AWAY, STANDARD_GREETING
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.limits import receive_question
-from adey_apps.rag.models import Chat, HumanHandOff, Message
+from adey_apps.rag.knowledge import build_next
+from adey_apps.rag.models import Chat, HumanHandOff, Message, Resource
 from adey_apps.rag.person_request import request_person
+from adey_apps.rag.retrieval import hybrid_search
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
 from adey_apps.users.models import Plan, Subscription, Workspace
@@ -61,11 +63,14 @@ def test_chat_update_view_set_update_chat_instance(chat, logged_in_client):
     assert chat.business_description == CHAT_DATA["business_description"]
     assert all(character.name in CHAT_DATA["assistant_characters"] for character in chat.assistant_characters.all())
 
-def test_build_endpoint_indexes_chat(chat, logged_in_client, mocker):
-    index = mocker.patch("adey_apps.rag.views.index_chat")
+def test_previous_dashboard_can_still_ask_for_a_build(chat, logged_in_client, resource_factory, wake):
+    resource = resource_factory(chat=chat)
+    Resource.objects.update(build_status="failed", build_error="Broken.")
     response = logged_in_client.get(reverse("chat-bot-build", args=[chat.slug]))
     assert response.status_code == 200
-    index.assert_called_once_with(chat)
+    resource.refresh_from_db()
+    assert (resource.build_status, resource.build_error) == ("waiting", "")
+    wake.assert_called_once()
     chat.refresh_from_db()
     assert chat.status == "finished"
 
@@ -75,11 +80,37 @@ def _upload(client, chat, content, **data):
     return client.post(reverse("resource-list", args=[chat.slug]), {"name": "Notes", "document": file, **data})
 
 
-def test_upload_that_looks_internal_is_accepted_with_a_warning(chat, logged_in_client):
+@pytest.fixture(autouse=True)
+def wake(mocker):
+    return mocker.patch("adey_apps.rag.tasks.build_documents.apply_async")
+
+
+def test_upload_is_read_in_the_background(chat, logged_in_client, mocker, wake):
+    load = mocker.patch("adey_apps.rag.ingest.load_resource")
+    response = _upload(logged_in_client, chat, b"Open 9-5.")
+    assert response.status_code == 201
+    assert (response.json()["build_status"], response.json()["previous_live"]) == ("waiting", False)
+    load.assert_not_called()
+    wake.assert_called_once()
+
+
+def test_upload_works_while_the_broker_is_down(chat, logged_in_client, wake):
+    wake.side_effect = OSError("no broker")
+    assert _upload(logged_in_client, chat, b"Open 9-5.").status_code == 201
+    assert Resource.objects.get().build_status == "waiting"
+
+
+def test_document_that_looks_internal_waits_for_its_owner(pg_vector_db, fake_rag_embeddings, chat, logged_in_client):
     response = _upload(logged_in_client, chat, b"For internal use only. Margin 40%.")
     assert response.status_code == 201
-    assert response.json()["internal_hint"] == "internal use only"
-    assert response.json()["is_internal"] is False
+    build_next()
+    assert hybrid_search(str(chat.identifier), "margin") == []
+    [listed] = logged_in_client.get(reverse("chat-detail", args=[chat.slug])).json()["resources"]
+    assert listed["build_status"] == "review"
+    response = logged_in_client.post(reverse("resource-build", args=[chat.slug, listed["slug"]]))
+    assert response.json()["build_status"] == "waiting"
+    build_next()
+    assert len(hybrid_search(str(chat.identifier), "margin")) == 1
     [listed] = logged_in_client.get(reverse("chat-detail", args=[chat.slug])).json()["resources"]
     assert (listed["is_internal"], listed["internal_hint"]) == (False, "internal use only")
 
@@ -88,10 +119,32 @@ def test_upload_can_be_marked_internal(chat, logged_in_client):
     assert _upload(logged_in_client, chat, b"Margin 40%.", is_internal="true").json()["is_internal"] is True
 
 
-def test_upload_that_cannot_be_scanned_is_still_accepted(chat, logged_in_client):
+def test_unreadable_upload_is_accepted_and_fails_in_the_background(chat, logged_in_client):
     file = SimpleUploadedFile("scan.pdf", b"%PDF-1.4\nbroken")
     response = logged_in_client.post(reverse("resource-list", args=[chat.slug]), {"name": "Scan", "document": file})
     assert response.status_code == 201
+    build_next()
+    [listed] = logged_in_client.get(reverse("chat-detail", args=[chat.slug])).json()["resources"]
+    assert (listed["build_status"], listed["build_error"]) == ("failed", DOCUMENT_UNREADABLE)
+
+
+def test_failed_document_can_be_tried_again_by_its_workspace_only(chat, logged_in_client, resource_factory, chat_factory, wake):
+    mine, other = resource_factory(chat=chat), resource_factory(chat=chat_factory())
+    Resource.objects.update(build_status="failed", build_error="Broken.", build_attempts=3, internal_hint="staff only")
+    for resource, code in [(mine, 200), (other, 404)]:
+        url = reverse("resource-build", args=[resource.chat.slug, resource.slug])
+        assert logged_in_client.post(url).status_code == code
+        resource.refresh_from_db()
+    assert (mine.build_status, mine.build_error, mine.build_attempts) == ("waiting", "", 0)
+    assert not mine.internal_accepted  # the dashboard shows that warning only in review
+    assert other.build_status == "failed"
+    wake.assert_called_once()
+
+
+def test_documents_named_in_amharic_get_their_own_address(chat, logged_in_client):
+    for name in ("ዋጋ", "ሰዓት"):
+        assert _upload(logged_in_client, chat, b"Open 9-5.", name=name).status_code == 201
+    assert all(Resource.objects.values_list("slug", flat=True))
 
 
 @pytest.fixture
@@ -114,7 +167,7 @@ def test_internal_flag_can_be_changed_without_sending_the_file(internal_resource
 
 
 @pytest.mark.parametrize("method", ["patch", "put"])
-def test_replacing_the_file_keeps_the_internal_flag_and_rescans(method, internal_resource, logged_in_client):
+def test_replacing_the_file_keeps_the_internal_flag(pg_vector_db, method, internal_resource, logged_in_client):
     version = internal_resource.version
     data = {"name": "Hours", "document": SimpleUploadedFile("n.txt", b"Open 9-5.")}
     response = _edit(logged_in_client, method, internal_resource, data)
@@ -255,9 +308,11 @@ def test_patch_is_throttled_like_validate(chat, logged_in_client, echo_enrollmen
     assert logged_in_client.get(url).status_code == 200
 
 
-def test_unclosed_internal_marker_warns_even_when_nothing_public_remains(chat, logged_in_client):
-    response = _upload(logged_in_client, chat, b"[internal]Margin 40%")
-    assert "unclosed" in response.json()["internal_hint"].lower()
+def test_unclosed_internal_marker_is_explained_when_nothing_public_remains(chat, logged_in_client):
+    _upload(logged_in_client, chat, b"[internal]Margin 40%")
+    build_next()
+    resource = Resource.objects.get()
+    assert (resource.build_status, resource.build_error) == ("failed", DOCUMENT_ALL_HIDDEN)
 
 
 SESSION = "0123456789abcdef0123456789abcdef"
@@ -358,13 +413,18 @@ def test_conversation_messages_can_still_be_listed(logged_in_client, user_with_p
     assert [row["message"] for row in response.json()["results"]] == ["hi"]
 
 
-def test_renaming_a_resource_refreshes_title_warnings(chat, logged_in_client, resource_factory):
+def test_renaming_a_resource_rebuilds_it_and_refreshes_title_warnings(
+    pg_vector_db, fake_rag_embeddings, chat, logged_in_client, resource_factory
+):
     resource = resource_factory(chat=chat, name="FAQ", document_type="TXT",
                                 document=ContentFile(b"We run payroll for small firms.", name="f.txt"))
-    for name, hint in [("Payroll 2026", "Payroll"), ("FAQ", "")]:
-        response = _edit(logged_in_client, "patch", resource, {"name": name})
-        assert response.status_code == 200
-        assert response.json()["internal_hint"] == hint
+    build_next()
+    for name, status, hint, title in [("Payroll 2026", "review", "Payroll", "FAQ"), ("Help", "live", "", "Help")]:
+        assert _edit(logged_in_client, "patch", resource, {"name": name}).status_code == 200
+        build_next()
+        resource.refresh_from_db()
+        assert (resource.build_status, resource.internal_hint) == (status, hint)
+        assert [c.metadata["title"] for c in hybrid_search(str(chat.identifier), "payroll")] == [title]
 
 
 def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with_password, chat_factory, subscribe_owner, mocker):
@@ -390,7 +450,7 @@ def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with
     assert alert.delay.call_count == 2
 
 
-def test_deleting_the_last_document_clears_the_search_index(
+def test_deleting_a_document_clears_its_passages(
     pg_vector_db, fake_rag_embeddings, chat, logged_in_client, resource_factory
 ):
     resources = [
@@ -405,7 +465,7 @@ def test_deleting_the_last_document_clears_the_search_index(
             cursor.execute("SELECT count(*) FROM rag_chunks WHERE chat_id = %s", [str(chat.identifier)])
             return cursor.fetchone()[0]
 
-    assert [delete(resource) for resource in resources] == [2, 0]
+    assert [delete(resource) for resource in resources] == [1, 0]
 
 
 def _bot_in(workspace, name, chat_factory, user):
