@@ -258,12 +258,15 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def mark_seen(self):
-        return WorkspaceMember.objects.filter(pk=self.member.pk, can_chat=True).update(dashboard_seen_at=now())
+        return WorkspaceMember.objects.filter(
+            pk=self.member.pk, user_id=self.member.user_id, workspace_id=self.member.workspace_id, can_chat=True
+        ).update(dashboard_seen_at=now())
 
     @database_sync_to_async
     def find_chat(self, bot_slug, session_id):
         return Chat.objects.filter(
-            workspace__workspacemember=self.member.pk, workspace__workspacemember__can_chat=True,
+            workspace_id=self.member.workspace_id, workspace__workspacemember=self.member.pk,
+            workspace__workspacemember__user_id=self.member.user_id, workspace__workspacemember__can_chat=True,
             slug=bot_slug, message__session_id=session_id,
         ).first()
 

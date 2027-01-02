@@ -123,14 +123,15 @@ def save_members(client, workspace):
 
     def save(*rows):
         subscription = workspace.subscription
+        saved = sum(member.pk is not None for member, _ in rows)
         data = {
-            "name": "Team", "workspacemember_set-TOTAL_FORMS": len(rows), "workspacemember_set-INITIAL_FORMS": len(rows),
+            "name": "Team", "workspacemember_set-TOTAL_FORMS": len(rows), "workspacemember_set-INITIAL_FORMS": saved,
             "subscription-TOTAL_FORMS": 1, "subscription-INITIAL_FORMS": 1, "subscription-0-id": subscription.pk,
             "subscription-0-workspace": workspace.pk, "subscription-0-plan": subscription.plan_id,
             "subscription-0-status": "active",
         }
         for i, (member, ticked) in enumerate(rows):
-            fields = {"id": member.pk, "workspace": workspace.pk, "user": member.user_id, **dict.fromkeys(ticked, "on")}
+            fields = {"id": member.pk or "", "workspace": workspace.pk, "user": member.user_id, **dict.fromkeys(ticked, "on")}
             data |= {f"workspacemember_set-{i}-{name}": value for name, value in fields.items()}
         return client.post(reverse("admin:users_workspace_change", args=[workspace.pk]), data)
 
@@ -153,6 +154,21 @@ def test_django_admin_can_replace_the_admin(save_members, workspace, staff, old_
     admin = workspace.workspacemember_set.get(is_admin=True)
     assert (admin.pk, admin.can_chat, admin.can_manage_bots) == (staff.pk, True, True)
     assert WorkspaceMember.objects.filter(pk=old.pk).exists() == ("DELETE" not in old_row)
+
+
+def test_django_admin_keeps_the_user_of_an_existing_row(save_members, workspace, staff, user_factory):
+    admin, before, newcomer = workspace.workspacemember_set.get(is_admin=True), staff.user, user_factory()
+    staff.user = newcomer
+    assert save_members((admin, EVERYTHING), (staff, (CHATS, BOTS))).status_code == 302
+    staff.refresh_from_db()
+    assert (staff.user, staff.can_manage_bots) == (before, True)
+
+
+def test_django_admin_replaces_someone_with_a_new_row(save_members, workspace, staff, user_factory):
+    admin, newcomer = workspace.workspacemember_set.get(is_admin=True), user_factory()
+    new = WorkspaceMember(workspace=workspace, user=newcomer)
+    assert save_members((admin, EVERYTHING), (staff, ("DELETE", CHATS)), (new, (CHATS,))).status_code == 302
+    assert set(workspace.members.all()) == {admin.user, newcomer}
 
 
 def test_django_admin_explains_a_second_admin(save_members, workspace, staff):

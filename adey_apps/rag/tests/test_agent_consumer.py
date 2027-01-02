@@ -11,6 +11,7 @@ from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import request_person
 from adey_apps.rag.tests.live import agent_socket, call, customer_socket, subscribe
+from adey_apps.users.factories import UserFactory
 from adey_apps.users.models import Workspace, WorkspaceMember
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -248,11 +249,27 @@ def switch_chats_off(chat, user):
     member.save()
 
 
-leaving = pytest.mark.parametrize("leave", [
-    lambda chat, user: chat.workspace.members.remove(user),
-    lambda chat, user: user.delete(),
-    switch_chats_off,
-], ids=["removed", "deleted", "chats-off"])
+def change_row(**fields):
+    def change(chat, user):
+        member = WorkspaceMember.objects.get(workspace=chat.workspace, user=user)
+        for name, create in fields.items():
+            setattr(member, name, create())
+        member.save()
+    return change
+
+
+LEAVING = [
+    pytest.param(lambda chat, user: chat.workspace.members.remove(user), id="removed"),
+    pytest.param(lambda chat, user: user.delete(), id="deleted"),
+    pytest.param(switch_chats_off, id="chats-off"),
+]
+leaving = pytest.mark.parametrize("leave", LEAVING)
+leaving_or_reassigned = pytest.mark.parametrize("leave", [
+    *LEAVING,
+    # these send no disconnect, so only the checks on the row notice them
+    pytest.param(change_row(user=UserFactory), id="row-given-to-someone-else"),
+    pytest.param(change_row(workspace=Workspace.objects.create), id="row-moved-to-another-workspace"),
+])
 
 
 @leaving
@@ -281,7 +298,7 @@ def test_other_members_stay_connected(owned_chat, owner, user_factory):
     async_to_sync(scenario)()
 
 
-@leaving
+@leaving_or_reassigned
 def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave, mocker):
     mocker.patch("adey_apps.users.signals.disconnect_member")
 
@@ -293,7 +310,7 @@ def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave, m
     async_to_sync(scenario)()
 
 
-@leaving
+@leaving_or_reassigned
 def test_socket_of_someone_who_left_is_closed(owned_chat, owner, leave, mocker):
     mocker.patch("adey_apps.users.signals.disconnect_member")
     mocker.patch("adey_apps.rag.consumers.SEEN_INTERVAL", 0.3)

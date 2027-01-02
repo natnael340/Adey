@@ -14,6 +14,12 @@ class PlanAdmin(admin.ModelAdmin):
 
 
 class WorkspaceMemberFormSet(BaseInlineFormSet):
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        # replacing someone is a delete plus an add, so the old member's open dashboard is closed
+        if form.instance.pk:
+            form.fields["user"].disabled = True
+
     def _admin_forms(self):
         return [f for f in self.forms if f.cleaned_data.get("is_admin") and not f.cleaned_data.get("DELETE")]
 
