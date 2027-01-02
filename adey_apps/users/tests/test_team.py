@@ -386,6 +386,19 @@ def test_removed_from_the_last_workspace_gets_a_new_one(user, workspace, newcome
     assert access(member) == (True, True, True)
 
 
+def test_joining_uses_up_every_invite_to_that_person(user, workspace, newcomer, invite):
+    emailed = WorkspaceInvite.objects.create(workspace=workspace, email=newcomer.email.upper())
+    kept = {
+        WorkspaceInvite.objects.create(workspace=workspace, email="other@example.com"),
+        WorkspaceInvite.objects.create(workspace=workspace),
+    }
+    assert call(newcomer, "post", f"invites/{invite.identifier}").status_code == 200
+    member = workspace.workspacemember_set.get(user=newcomer)
+    assert call(user, "delete", f"workspace/members/{member.pk}/").status_code == 204
+    assert call(newcomer, "post", f"invites/{emailed.identifier}").status_code == 404
+    assert set(WorkspaceInvite.objects.all()) == kept
+
+
 def test_a_second_workspace_leaves_the_old_subscription_link_alone(newcomer, plan):
     first = newcomer.workspaces.get()
     second = create_workspace(newcomer)

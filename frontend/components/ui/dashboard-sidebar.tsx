@@ -147,7 +147,10 @@ export function DashboardSidebar({
             <SidebarGroupContent>
               <SidebarMenu className="gap-0.5">
                 {BUILD_FEATURES.filter(({ access }) =>
-                  allows(current, access)
+                  // without the field the page may not work, so only when it is true
+                  access === "is_admin"
+                    ? current?.is_admin
+                    : allows(current, access)
                 ).map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton

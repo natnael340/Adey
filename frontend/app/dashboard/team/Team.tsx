@@ -80,7 +80,7 @@ export default function Team({
     setAccess(id, { [access]: on });
     const saved = await save(
       (api) => api.update_member(id, { [access]: on }),
-      `Could not change what ${email} can do. Try again.`
+      `Could not change what ${email} can do. Reload the page and try again.`
     );
     if (!saved) setAccess(id, { [access]: !on });
   };

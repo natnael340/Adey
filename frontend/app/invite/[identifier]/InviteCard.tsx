@@ -84,7 +84,7 @@ export default function InviteCard({
         <>
           <p className="text-center text-sm">
             Create an account or sign in, and we&apos;ll bring you back here to
-            join.
+            join. If you end up somewhere else, open your invite link again.
           </p>
           <div className="grid gap-3">
             <Button className={button} onClick={() => leaveFor("/auth/signup")}>

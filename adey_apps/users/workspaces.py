@@ -100,7 +100,8 @@ def accept_invite(user: User, identifier) -> Workspace:
         WorkspaceMember.objects.create(
             workspace=workspace, user=user, can_chat=invite.can_chat, can_manage_bots=invite.can_manage_bots
         )
-        invite.delete()
+        # also the others to this person, or they could come back after being removed
+        workspace.workspaceinvite_set.filter(Q(pk=invite.pk) | Q(email__iexact=user.email)).delete()
         # only a workspace that was never used
         administered.filter(
             name="", chat=None, subscriptionorder=None, workspaceinvite=None
