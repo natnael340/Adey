@@ -87,6 +87,7 @@ def pg_vector_db(transactional_db, settings):
 @pytest.fixture
 def fake_rag_embeddings(mocker):
     mocker.patch.object(rag_db, "get_rag_embeddings", lambda: DeterministicFakeEmbedding(size=1536))
+    mocker.patch("adey_apps.rag.ingest.to_english", side_effect=lambda texts: texts)
 
 
 class ScriptedLLM:

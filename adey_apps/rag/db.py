@@ -9,6 +9,7 @@ from functools import lru_cache
 
 import sqlalchemy
 from django.conf import settings
+from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings as RagOpenAIEmbeddings
 from langchain_postgres import Column, PGEngine, PGVectorStore
@@ -18,6 +19,54 @@ RAG_EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 CHUNK_TABLE = "rag_chunks"
 TSV_LANG = "pg_catalog.simple"
+LOCK_TIMEOUT = "5s"
+
+
+def _amharic_letters() -> tuple[str, str]:
+    """Letters to replace, and their replacements, so forms and spellings of a word look the same."""
+    # Each row of eight code points is one consonant with its vowels, and word forms change the vowels.
+    letters = {chr(c): chr(c & ~7) for c in range(0x1200, 0x135B)}
+    # Consonants that sound the same, and the "w" rows (ቋ, ኳ, ጓ), which have their own code points.
+    same = dict(zip("ሐኀኸሠዐፀቈቘኈኰዀጐ", "ሀሀሀሰአጸቀቐሀከሀገ"))
+    letters = {c: same.get(base, base) for c, base in letters.items()}
+    letters = {c: base for c, base in letters.items() if c != base}
+    return "".join(letters), "".join(letters.values())
+
+
+# A passage's words in a form that spelling variants share. Codes are kept whole ("kb204") and in parts ("kb", "204"),
+# so KB-204, kb204 and "KB 204" all meet. The trigger also fills rows that an older backend adds.
+# Changing the function does not change stored words: set search_words to NULL in a migration to fill them again.
+SEARCH_WORDS_SQL = r"""
+CREATE OR REPLACE FUNCTION rag_search_words(content text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT coalesce(array_agg(DISTINCT word COLLATE "C"), '{}') FROM (
+        SELECT translate(
+            -- accents and Arabic vowel marks
+            regexp_replace(normalize(lower(content), NFKD), '[\u0300-\u036f\u064b-\u065f\u0670]', '', 'g'),
+            'łßøđىة', 'lsodيه'
+        ) AS bare
+    ) accents, LATERAL (
+        SELECT CASE WHEN bare ~ '[\u1200-\u135a]' THEN translate(bare, '%s', '%s') ELSE bare END AS plain
+    ) letters, LATERAL (
+        SELECT (regexp_matches(plain, '[a-z]+|[0-9]+|(?:(?![a-z])[[:alpha:]])+', 'g'))[1] AS word
+        UNION ALL
+        SELECT regexp_replace(code, '[^a-z0-9]', '', 'g')
+        FROM (SELECT (regexp_matches(plain, '[a-z0-9]+(?:[-_.\u2010-\u2015][a-z0-9]+)*', 'g'))[1] AS code) codes
+        WHERE code ~ '[a-z]' AND code ~ '[0-9]'
+        UNION ALL
+        -- Amharic words also without the usual beginnings and endings: መመለስ and ትመልሳላችሁ share one
+        SELECT (regexp_match(amharic[1],
+            '^(?:የ|በ|ለ|ከ|ወ|ሰለ|አነደ)?(?:መ|ተ|የ|አ|ነ)?([\u1200-\u135a]{2,}?)(?:ለቸሀ|ቸሀ|ወቸ|ቸ|ለሀ|ሀ)?(?:ነ|ወ|መ|የ)?$'))[1]
+        FROM regexp_matches(plain, '[\u1200-\u135a]{3,}', 'g') amharic
+    ) words
+    WHERE word IS NOT NULL
+$$;
+CREATE OR REPLACE FUNCTION rag_fill_search_words() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.search_words := public.rag_search_words(NEW.content);
+    RETURN NEW;
+END
+$$
+""" % _amharic_letters()
 
 
 def _sqlalchemy_url(url: str) -> str:
@@ -88,12 +137,39 @@ def create_chunk_table(engine: PGEngine) -> None:
             hybrid_search_config=chunk_search_config(),
         )
     with get_vector_engine().begin() as connection:
+        # these changes block the table for a moment: give up rather than queue searches behind a long transaction
+        connection.execute(sqlalchemy.text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
         connection.execute(sqlalchemy.text(
             f"CREATE INDEX IF NOT EXISTS {CHUNK_TABLE}_content_tsv_idx ON {CHUNK_TABLE} USING GIN (content_tsv)"
         ))
         connection.execute(sqlalchemy.text(
             f"CREATE INDEX IF NOT EXISTS {CHUNK_TABLE}_chat_id_idx ON {CHUNK_TABLE} (chat_id)"
         ))
+        connection.execute(sqlalchemy.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+        connection.exec_driver_sql(SEARCH_WORDS_SQL)
+        connection.execute(sqlalchemy.text(f"ALTER TABLE {CHUNK_TABLE} ADD COLUMN IF NOT EXISTS search_words text[]"))
+        connection.execute(sqlalchemy.text(
+            f"CREATE OR REPLACE TRIGGER {CHUNK_TABLE}_search_words BEFORE INSERT OR UPDATE OF content ON {CHUNK_TABLE}"
+            " FOR EACH ROW EXECUTE FUNCTION rag_fill_search_words()"
+        ))
+
+
+def fill_search_words(batch: int = 500) -> None:
+    """Fill rows from before the column existed, a batch at a time so searches and uploads keep working."""
+    def fill(limit: int, locked: str = "") -> int:
+        with get_vector_engine().begin() as connection:
+            connection.execute(sqlalchemy.text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+            return connection.execute(sqlalchemy.text(f"""
+                UPDATE {CHUNK_TABLE} SET search_words = rag_search_words(content) WHERE langchain_id IN (
+                    SELECT langchain_id FROM {CHUNK_TABLE} WHERE search_words IS NULL LIMIT :limit FOR UPDATE {locked}
+                )
+            """), {"limit": limit}).rowcount
+
+    while fill(batch, "SKIP LOCKED"):
+        pass
+    # Uploads fill the rows they had locked, unless they failed. One at a time, so waiting here can't deadlock with one.
+    while fill(1):
+        pass
 
 
 @lru_cache(maxsize=1)
@@ -106,6 +182,24 @@ def get_chunk_store() -> PGVectorStore:
         metadata_columns=["chat_id"],
         hybrid_search_config=chunk_search_config(),
     )
+
+
+def add_chunks(chunks: list[Document], ids: list[str]) -> None:
+    """Save passages, each embedded by its English translation when it has one."""
+    vectors = get_rag_embeddings().embed_documents([c.metadata.get("english", c.page_content) for c in chunks])
+    get_chunk_store().add_embeddings(
+        [c.page_content for c in chunks], vectors, metadatas=[c.metadata for c in chunks], ids=ids
+    )
+
+
+def stored_english(chat_id: str) -> dict[str, str]:
+    """English translations of a bot's passages, by passage."""
+    sql = sqlalchemy.text(
+        f"SELECT content, langchain_metadata->>'english' FROM {CHUNK_TABLE}"
+        " WHERE chat_id = :chat_id AND langchain_metadata->>'english' IS NOT NULL"
+    )
+    with get_vector_engine().connect() as connection:
+        return {content: english for content, english in connection.execute(sql, {"chat_id": chat_id})}
 
 
 def delete_chat_chunks(chat_id: str) -> None:

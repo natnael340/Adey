@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
@@ -8,12 +9,19 @@ from langchain_core.messages import AIMessage
 
 from adey_apps.rag import evaluation, ingest
 from adey_apps.rag.constants import PERSON_AWAY, PERSON_REPLY_PREFIX
-from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, create_eval_bot, create_leak_bot, load_cases, record, run_eval
+from adey_apps.rag.db import RAG_EMBEDDING_MODEL
+from adey_apps.rag.evaluation import (
+    EVAL_BOTS, EVALS_DIR, EvalCase, create_eval_bot, create_leak_bot, load_cases, record, run_eval, run_search_eval,
+)
+from adey_apps.rag.ingest import load_resource, split_documents
+from adey_apps.rag.management.commands import eval_search
 from adey_apps.rag.models import Chat, PersonRequest, Resource
 from adey_apps.rag.rag_pass import GroundedAnswer, PassageSelection, RagPass
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import request_person
-from adey_apps.rag.retrieval import hybrid_search
+from adey_apps.rag.retrieval import Chunk, hybrid_search
+from adey_apps.rag.serializers import EXTENSION_TYPES
+from adey_apps.users.models import Workspace
 
 
 class ScriptedPass:
@@ -308,7 +316,7 @@ def test_create_eval_bots_builds_searchable_bots_and_resets_them(pg_vector_db, f
     first = {c.slug: c.pk for c in Chat.objects.filter(user=user)}
     call_command("create_eval_bots", user.email)
     assert {c.slug: c.pk for c in Chat.objects.filter(user=user)} == first
-    assert set(first) == {"eval-printavenue", "eval-adey"}
+    assert set(first) == {"eval-printavenue", "eval-adey", "eval-shop-en", "eval-shop-pl", "eval-shop-am"}
     chat = Chat.objects.get(slug="eval-printavenue")
     assert chat.resource_set.count() == 9
     assert any("39.00" in c.text for c in hybrid_search(str(chat.identifier), "Germany shipping"))
@@ -385,3 +393,108 @@ def test_existing_eval_bot_gets_new_settings(pg_vector_db, fake_rag_embeddings, 
     chat = create_eval_bot("printavenue", user)
     Chat.objects.filter(pk=chat.pk).update(reply_languages=[])
     assert create_eval_bot("printavenue", user).languages == ["en", "pl", "am"]
+
+
+def fake_search(ranks):
+    """A search that returns 20 passages with the one the question is about at the given rank."""
+    def search(chat_id, question):
+        rank = ranks[question]
+        return [Chunk(str(n), "the passage" if n == rank else "other", {}) for n in range(1, 21)]
+    return search
+
+
+def test_search_eval_scores_the_rank_of_the_expected_passage(db, chat, mocker):
+    search = mocker.patch.object(evaluation, "hybrid_search", side_effect=fake_search({"a": 1, "b": 4, "c": 10, "d": None}))
+    cases = [EvalCase("a", True, passage="passage", kind="plain"), EvalCase("b", True, passage="passage", kind="typo"),
+             EvalCase("c", True, passage="passage", kind="typo"), EvalCase("d", True, passage="passage", kind="code"),
+             EvalCase("e", False, kind="none")]
+    report = run_search_eval(chat, cases)
+    assert [call.args for call in search.call_args_list] == [(str(chat.identifier), q) for q in "abcd"]
+    assert report == {
+        "recall_at_1": 0.25, "recall_at_5": 0.5, "recall_at_20": 0.75, "mrr": pytest.approx((1 + 1 / 4 + 1 / 10) / 4),
+        "by_kind": {"plain": 1.0, "typo": 0.5, "code": 0.0},
+        "rows": [{"question": "a", "kind": "plain", "rank": 1}, {"question": "b", "kind": "typo", "rank": 4},
+                 {"question": "c", "kind": "typo", "rank": 10}, {"question": "d", "kind": "code", "rank": None}],
+    }
+
+
+def test_search_eval_does_not_hide_errors(db, chat, mocker):
+    mocker.patch.object(evaluation, "hybrid_search", side_effect=RuntimeError("db down"))
+    with pytest.raises(RuntimeError, match="db down"):
+        run_search_eval(chat, [EvalCase("a", True, passage="x")])
+
+
+@pytest.fixture
+def search_run(db, chat, mocker, tmp_path):
+    """Run eval_search on an English and a Polish bot with 20 questions each, of which the given number are found."""
+    mocker.patch.object(eval_search, "EVALS_DIR", tmp_path)
+    mocker.patch.object(eval_search, "EVAL_BOTS", {"en": {}, "pl": {}, "answers-only": {}})
+    (tmp_path / "answers-only.jsonl").write_text('{"question": "q", "answerable": true}\n')
+    for language in ("en", "pl"):
+        Chat.objects.create(name=language, user=chat.user, workspace=chat.workspace, slug=f"eval-{language}",
+                            widget_language=language)
+        (tmp_path / f"{language}.jsonl").write_text("".join(
+            json.dumps({"question": f"{language}{n}", "answerable": True, "passage": "passage", "kind": "plain"}) + "\n"
+            for n in range(20)
+        ))
+
+    def run(**found):
+        ranks = {f"{language}{n}": 1 if n < count else None for language, count in found.items() for n in range(20)}
+        mocker.patch.object(evaluation, "hybrid_search", side_effect=fake_search(ranks))
+        call_command("eval_search", "--results", str(tmp_path / "results.jsonl"), "--out", str(tmp_path / "rows.jsonl"))
+    return run
+
+
+def test_eval_search_records_every_bot_and_passes_at_the_allowed_gap(search_run, tmp_path, capsys):
+    search_run(en=20, pl=19)
+    printed = capsys.readouterr().out.splitlines()
+    assert len(printed) == 2 and "language=pl" in printed[1] and "recall_at_5=0.95" in printed[1]
+    lines = [json.loads(line) for line in (tmp_path / "results.jsonl").read_text().splitlines()]
+    assert [(line["chat"], line["cases"], line["recall_at_5"]) for line in lines] == [
+        ("eval-en", "en.jsonl", 1.0), ("eval-pl", "pl.jsonl", 0.95)]
+    assert lines[0]["embedding_model"] == RAG_EMBEDDING_MODEL and "rows" not in lines[0]
+    rows = [json.loads(line) for line in (tmp_path / "rows.jsonl").read_text().splitlines()]
+    assert len(rows) == 40 and rows[-1] == {"chat": "eval-pl", "question": "pl19", "kind": "plain", "rank": None}
+
+
+@pytest.mark.parametrize("found,message", [
+    ({"en": 17, "pl": 17}, "en: recall_at_5 0.850 is below the target 0.9; pl: recall_at_5 0.850 is below the target 0.9"),
+    ({"en": 20, "pl": 18}, "pl: recall_at_5 0.900 is more than 0.05 behind the best language \\(1.000\\)"),
+])
+def test_eval_search_fails_when_a_language_is_weak_or_behind(search_run, tmp_path, found, message):
+    with pytest.raises(CommandError, match=message):
+        search_run(**found)
+    assert len((tmp_path / "results.jsonl").read_text().splitlines()) == 2
+    assert len((tmp_path / "rows.jsonl").read_text().splitlines()) == 40
+
+
+def test_eval_search_needs_exactly_one_of_each_bot(search_run, chat):
+    Chat.objects.filter(slug="eval-pl").delete()
+    with pytest.raises(CommandError, match="No eval-pl bot exists.*create_eval_bots"):
+        search_run(en=20, pl=20)
+    for workspace in (chat.workspace, Workspace.objects.create(name="Other")):
+        Chat.objects.create(name="pl", workspace=workspace, slug="eval-pl")
+    with pytest.raises(CommandError, match="More than one eval-pl bot exists.*create_eval_bots"):
+        search_run(en=20, pl=20)
+
+
+SHOP_BOTS = ["shop-en", "shop-pl", "shop-am"]
+
+
+@pytest.mark.parametrize("bot", SHOP_BOTS)
+def test_each_shop_passage_is_in_exactly_one_chunk(bot):
+    chat = Chat()
+    chunks = split_documents([
+        doc for path in sorted((EVALS_DIR / bot).glob("public/*")) for doc in load_resource(Resource(
+            chat=chat, name=path.stem, slug=path.stem, document=ContentFile(path.read_bytes(), name=path.name),
+            document_type=EXTENSION_TYPES[path.suffix[1:]],
+        ))
+    ])
+    cases = load_cases(str(EVALS_DIR / f"{bot}.jsonl"))
+    found = {c.passage: sum(c.passage in chunk.page_content for chunk in chunks) for c in cases if c.passage}
+    assert found and {passage: n for passage, n in found.items() if n != 1} == {}
+
+
+def test_shop_cases_ask_the_same_kinds_in_every_language():
+    kinds = [[c.kind for c in load_cases(str(EVALS_DIR / f"{bot}.jsonl"))] for bot in SHOP_BOTS]
+    assert kinds[0] and kinds[0] == kinds[1] == kinds[2]

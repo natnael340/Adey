@@ -15,10 +15,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 from adey_apps.rag.constants import NOBODY_YET
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
+from adey_apps.rag.retrieval import hybrid_search
 from adey_apps.rag.serializers import EXTENSION_TYPES
 from adey_apps.users.workspaces import get_membership
 
 REFUSAL_TARGET = 0.95
+SEARCH_TARGET = 0.9  # recall_at_5
+SEARCH_MAX_GAP = 0.05  # behind the best language
 EVALS_DIR = Path(__file__).parent / "evals"
 # Each bot's documents are in evals/<bot>/ and its cases in evals/<bot>.jsonl.
 EVAL_BOTS = {
@@ -35,6 +38,17 @@ EVAL_BOTS = {
         "business_description": "Adey is an AI startup.",
         "assistant_name": "Fikr",
     },
+} | {
+    # the same shop, documents and questions in each language, so their search results can be compared
+    f"shop-{language}": {
+        "name": "Selam Home Support",
+        "business_name": "Selam Home",
+        "business_description": "Selam Home is an online shop for kitchen and home goods.",
+        "assistant_name": "Liya",
+        "widget_language": language,
+        "reply_languages": [],
+    }
+    for language in ("en", "pl", "am")
 }
 
 
@@ -49,6 +63,8 @@ class EvalCase:
     expected_language: str | None = None  # what the router should detect
     must_contain: list[str] = field(default_factory=list)
     handover_ok: bool = False  # handing the customer to a person is as good as refusing
+    passage: str = ""  # text only the right chunk contains
+    kind: str = ""  # what makes the question hard to search for, such as "typo"
 
 
 def load_cases(path: str) -> list[EvalCase]:
@@ -154,6 +170,30 @@ def run_eval(chat: Chat, cases: list[EvalCase], pass_name: str) -> dict:
         "errors": sum("error" in r for r in rows),
         "p50_ms": _nearest_rank_percentile(times, 0.5),
         "p95_ms": _nearest_rank_percentile(times, 0.95),
+        "rows": rows,
+    }
+
+
+def run_search_eval(chat: Chat, cases: list[EvalCase]) -> dict:
+    rows = []
+    for case in cases:
+        if not case.passage:
+            continue
+        chunks = hybrid_search(str(chat.identifier), case.question)
+        rank = next((n for n, chunk in enumerate(chunks, start=1) if case.passage in chunk.text), None)
+        rows.append({"question": case.question, "kind": case.kind, "rank": rank})
+
+    def recall(k: int, rows: list[dict] = rows):
+        return _rate(sum(r["rank"] is not None and r["rank"] <= k for r in rows), len(rows))
+
+    return {
+        "recall_at_1": recall(1),
+        "recall_at_5": recall(5),
+        "recall_at_20": recall(20),
+        "mrr": _rate(sum(1 / r["rank"] for r in rows if r["rank"]), len(rows)),
+        "by_kind": {
+            kind: recall(5, [r for r in rows if r["kind"] == kind]) for kind in dict.fromkeys(r["kind"] for r in rows)
+        },
         "rows": rows,
     }
 

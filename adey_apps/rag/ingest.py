@@ -11,8 +11,9 @@ from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharac
 from markdownify import markdownify
 from pypdf import PdfReader
 
-from adey_apps.rag.db import delete_chat_chunks, delete_stale_chat_chunks, get_chunk_store
+from adey_apps.rag.db import add_chunks, delete_chat_chunks, delete_stale_chat_chunks, stored_english
 from adey_apps.rag.models import Chat, Resource
+from adey_apps.rag.translation import needs_english, to_english
 from adey_apps.rag.utils import clean_text
 
 CHUNK_SIZE = 1000
@@ -228,6 +229,19 @@ def split_documents(docs: list[Document]) -> list[Document]:
     return chunks
 
 
+def add_english(chat_id: str, chunks: list[Document]) -> None:
+    """Translate the passages the embedding model can't read, reusing translations of unchanged ones."""
+    # shortcut: a build runs inside the web request (300 s at most), so very large Amharic bots need it moved to the background
+    foreign = [c for c in chunks if needs_english(c.page_content)]
+    if not foreign:
+        return
+    known = stored_english(chat_id)
+    new = list(dict.fromkeys(c.page_content for c in foreign if c.page_content not in known))
+    known |= zip(new, to_english(new))
+    for chunk in foreign:
+        chunk.metadata["english"] = known[chunk.page_content]
+
+
 def index_chat(chat: Chat) -> int:
     docs = []
     for resource in chat.resource_set.filter(is_internal=False):
@@ -242,6 +256,7 @@ def index_chat(chat: Chat) -> int:
         delete_chat_chunks(chat_id)
         return 0
     ids = [c.metadata["chunk_id"] for c in chunks]
-    get_chunk_store().add_documents(chunks, ids=ids)
+    add_english(chat_id, chunks)
+    add_chunks(chunks, ids)
     delete_stale_chat_chunks(chat_id, ids)
     return len(chunks)

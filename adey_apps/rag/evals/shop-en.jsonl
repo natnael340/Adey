@@ -1,0 +1,80 @@
+{"question": "ordered by mistake, how long do i have to call it off", "answerable": true, "expected_sources": ["Help"], "passage": "Cancelling an order", "kind": "plain", "must_contain": ["90"]}
+{"question": "forgot to put my company details in, can I still get an invoice", "answerable": true, "expected_sources": ["Help"], "passage": "Company invoice", "kind": "plain", "must_contain": ["21"]}
+{"question": "when does a gift card expire", "answerable": true, "expected_sources": ["Help"], "passage": "Gift cards", "kind": "plain", "must_contain": ["18"]}
+{"question": "is that heavy blanket with beads ok for a child? how old do they have to be", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-315", "kind": "plain", "must_contain": ["10"]}
+{"question": "will my coffee still be hot after a long drive in the travel mug? how many hours", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-20-GRY", "kind": "plain", "must_contain": ["8"]}
+{"question": "how big is the injera you can make on the electric griddle", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-450", "kind": "plain", "must_contain": ["45"]}
+{"question": "I'm opening a cafe and need loads of cups, is there a discount and from how many", "answerable": true, "expected_sources": ["Help"], "passage": "Wholesale for cafes", "kind": "plain", "must_contain": ["50", "15"]}
+{"question": "i'll pick it up myself in warsaw but I'm away this week, how long will you keep it", "answerable": true, "expected_sources": ["Help"], "passage": "Collecting from the showroom", "kind": "plain", "must_contain": ["12"]}
+{"question": "i don't like the thing i bought, until when can it be returned", "answerable": true, "expected_sources": ["Help"], "passage": "How to return something", "kind": "form", "must_contain": ["30"]}
+{"question": "thinking of exchanging it for a bigger one, how many days do I get", "answerable": true, "expected_sources": ["Help"], "passage": "Exchange for another size", "kind": "form", "must_contain": ["45"]}
+{"question": "it's for my mum's birthday, how much to have it wrapped", "answerable": true, "expected_sources": ["Help"], "passage": "Gift wrapping", "kind": "form", "must_contain": ["19"]}
+{"question": "my teapot arrived broken!! how fast do i need to tell you", "answerable": true, "expected_sources": ["Help"], "passage": "Something got damaged on the way", "kind": "form", "must_contain": ["72"]}
+{"question": "what temperature for washing linen tablecloths", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-901", "kind": "form", "must_contain": ["40"]}
+{"question": "how many minutes of soaking does the clay pot need before I cook in it", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PT-530", "kind": "form", "must_contain": ["20"]}
+{"question": "how often does the oak board need oiling", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-150", "kind": "form", "must_contain": ["5"]}
+{"question": "what angle should the chef's knife be sharpened at", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KN-801", "kind": "form", "must_contain": ["15"]}
+{"question": "how much is the see through tea pot", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-301", "kind": "spelling", "must_contain": ["109"]}
+{"question": "gray solar lantern, how many hours does it glow", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-510", "kind": "spelling", "must_contain": ["14"]}
+{"question": "can the bamboo fiber baby blanket be washed hot, what temp", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-330", "kind": "spelling", "must_contain": ["60"]}
+{"question": "loyalty program - how many beans do I need for the discount", "answerable": true, "expected_sources": ["Help"], "passage": "Loyalty programme", "kind": "spelling", "must_contain": ["200"]}
+{"question": "aluminum frying pan in the oven, max temperature?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-280", "kind": "spelling", "must_contain": ["180"]}
+{"question": "how many colors do the bath towels come in", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TW-715", "kind": "spelling", "must_contain": ["9"]}
+{"question": "how long is the waranty", "answerable": true, "expected_sources": ["Help"], "passage": "Product warranty", "kind": "typo", "must_contain": ["24"]}
+{"question": "how many watts is the electirc ketle", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KT-410", "kind": "typo", "must_contain": ["2200"]}
+{"question": "how many litres fit in the landry baskt", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-710", "kind": "typo", "must_contain": ["60"]}
+{"question": "how long does the soy candel burn", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CN-250", "kind": "typo", "must_contain": ["45"]}
+{"question": "how high is the memroy foam pilow", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PL-440", "kind": "typo", "must_contain": ["12"]}
+{"question": "sent it back last week, when will i get my refnud", "answerable": true, "expected_sources": ["Help"], "passage": "When the refund arrives", "kind": "typo", "must_contain": ["8"]}
+{"question": "price of kb204", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-204", "kind": "code", "must_contain": ["189"]}
+{"question": "how much is KB 240", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-240", "kind": "code", "must_contain": ["349"]}
+{"question": "MUG-11-BLK price?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-11-BLK", "kind": "code", "must_contain": ["34"]}
+{"question": "mug 15 wht how many ml", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-15-WHT", "kind": "code", "must_contain": ["450"]}
+{"question": "whats the diameter of br105", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-105", "kind": "code", "must_contain": ["35"]}
+{"question": "cc-660 how much does one cup hold", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-660", "kind": "code", "must_contain": ["90"]}
+{"question": "just got my Tana, how long should it dry before I use it", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-110", "kind": "name", "must_contain": ["48"]}
+{"question": "aurora gasket, how often do i change it", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-111", "kind": "name", "must_contain": ["12"]}
+{"question": "what's the kora's capacity", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-310", "kind": "name", "must_contain": ["900"]}
+{"question": "what bulb goes in the Awash, max watts", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-501", "kind": "name", "must_contain": ["40"]}
+{"question": "how much is Ignis", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-240", "kind": "name", "must_contain": ["159"]}
+{"question": "ruta price pls", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-920", "kind": "name", "must_contain": ["74"]}
+{"question": "if I just don't like it, how much do you take off for sending it back", "answerable": true, "expected_sources": ["Help"], "passage": "Who pays for the return label", "kind": "plain", "must_contain": ["16"]}
+{"question": "i live in Berlin, what will shipping cost me", "answerable": true, "expected_sources": ["Help"], "passage": "Delivery to European Union countries", "kind": "plain", "must_contain": ["49"]}
+{"question": "my package has been stuck for over a week, after how many days do you give up looking", "answerable": true, "expected_sources": ["Help"], "passage": "Parcel has not arrived", "kind": "plain", "must_contain": ["13"]}
+{"question": "put the wrong house number in, what time today do I have to tell you by", "answerable": true, "expected_sources": ["Help"], "passage": "Changing the delivery address", "kind": "plain", "must_contain": ["14"]}
+{"question": "until what time can I ring you", "answerable": true, "expected_sources": ["Help"], "passage": "Contacting customer service", "kind": "plain", "must_contain": ["17"]}
+{"question": "need something to make coffee in right on a campfire, how much is it", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-210", "kind": "plain", "must_contain": ["89"]}
+{"question": "what do you charge for delivering to my sister in ethiopia", "answerable": true, "expected_sources": ["Help"], "passage": "Delivery within Ethiopia", "kind": "form", "must_contain": ["22"]}
+{"question": "how much more is it if im paying the courier cash", "answerable": true, "expected_sources": ["Help"], "passage": "Cash on delivery", "kind": "form", "must_contain": ["11"]}
+{"question": "washing fleece throws, what temperature is safe", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-310", "kind": "form", "must_contain": ["40"]}
+{"question": "is boiling ok for the tea towels, up to what temp", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-910", "kind": "form", "must_contain": ["90"]}
+{"question": "how much are those tall steel soup pots", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PT-500", "kind": "form", "must_contain": ["169"]}
+{"question": "how much do the wool blankets weigh", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-240", "kind": "form", "must_contain": ["1400"]}
+{"question": "air tight jars for flour and pasta, how much for the 3", "answerable": true, "expected_sources": ["Catalogue"], "passage": "JR-350", "kind": "spelling", "must_contain": ["88"]}
+{"question": "flowery bed linen with the 2 pillow cases, what temp do I wash it at", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BL-620", "kind": "spelling", "must_contain": ["60"]}
+{"question": "how long is the sea grass breadbasket", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-720", "kind": "spelling", "must_contain": ["28"]}
+{"question": "what size is the livingroom rug", "answerable": true, "expected_sources": ["Catalogue"], "passage": "RG-816", "kind": "spelling", "must_contain": ["160", "230"]}
+{"question": "sky-blue expresso cups, whats the set cost", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-660", "kind": "spelling", "must_contain": ["126"]}
+{"question": "1 liter pourover coffee pot price?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-120", "kind": "spelling", "must_contain": ["99"]}
+{"question": "how much is the clay incesne burner", "answerable": true, "expected_sources": ["Catalogue"], "passage": "IB-330", "kind": "typo", "must_contain": ["48"]}
+{"question": "the trakcing link shows nothing, how many hours should I wait", "answerable": true, "expected_sources": ["Help"], "passage": "Tracking a parcel", "kind": "typo", "must_contain": ["10"]}
+{"question": "free delviery in polnad, from what amount", "answerable": true, "expected_sources": ["Help"], "passage": "Delivery within Poland", "kind": "typo", "must_contain": ["250"]}
+{"question": "magnetic spcie rack for the frigde, how much", "answerable": true, "expected_sources": ["Catalogue"], "passage": "SR-012", "kind": "typo", "must_contain": ["115"]}
+{"question": "price of the down duevt", "answerable": true, "expected_sources": ["Catalogue"], "passage": "DV-600", "kind": "typo", "must_contain": ["459"]}
+{"question": "cushoin cover with the embriodery, how much is it", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PL-404", "kind": "typo", "must_contain": ["55"]}
+{"question": "cc606 how many ml in one", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-606", "kind": "code", "must_contain": ["70"]}
+{"question": "mug11wht how much", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-11-WHT", "kind": "code", "must_contain": ["29"]}
+{"question": "kn 810 price", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KN-810", "kind": "code", "must_contain": ["49"]}
+{"question": "how tall is bs701", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-701", "kind": "code", "must_contain": ["75"]}
+{"question": "KB–310 what does it cost", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-310", "kind": "code", "must_contain": ["69"]}
+{"question": "tx 910 how much for the set", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-910", "kind": "code", "must_contain": ["59"]}
+{"question": "want to order a wilga, whats the price", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-710", "kind": "name", "must_contain": ["145"]}
+{"question": "zima's dimensions?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "DV-600", "kind": "name", "must_contain": ["155", "200"]}
+{"question": "how much do you want for the Gojo", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-701", "kind": "name", "must_contain": ["420"]}
+{"question": "how many tins do you get with merkato", "answerable": true, "expected_sources": ["Catalogue"], "passage": "SR-012", "kind": "name", "must_contain": ["12"]}
+{"question": "pivonia price please", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BL-620", "kind": "name", "must_contain": ["239"]}
+{"question": "is the wenchy still available, how much", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-20-GRY", "kind": "name", "must_contain": ["119"]}
+{"question": "can I pay in instalments", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "are you hiring at the moment", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "can you print our logo on the mugs", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "how much is shipping to the USA", "answerable": false, "expected_sources": [], "kind": "none"}
