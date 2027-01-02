@@ -15,7 +15,7 @@ def send_person_alert(request_id: int) -> None:
     if request is None:  # someone took over before the email went out
         return
     chat = request.chat
-    emails = list(chat.workspace.members.values_list("email", flat=True))
+    emails = list(chat.workspace.workspacemember_set.filter(can_chat=True).values_list("user__email", flat=True))
     if not emails:
         return
     parts = [PERSON_ALERT_REASON[request.reason].format(assistant_name=chat.assistant_name)]

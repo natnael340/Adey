@@ -57,6 +57,15 @@ def test_member_busy_in_another_workspace_is_not_available(owned_chat, alert):
     assert ask(owned_chat) == AWAY
 
 
+def add_bots_only_staff(chat, user, **fields):
+    chat.workspace.members.add(user, through_defaults={"can_chat": False, "can_manage_bots": True, **fields})
+
+
+def test_member_without_chat_access_is_not_available(owned_chat, alert, user_factory):
+    add_bots_only_staff(owned_chat, user_factory(), dashboard_seen_at=now())
+    assert ask(owned_chat) == AWAY
+
+
 @pytest.mark.parametrize("reason, prefix", [
     ("human_request", ""),
     ("angry", "I'm sorry this has been frustrating. "),
@@ -149,9 +158,10 @@ def test_alert_email(owned_chat, alert, outbox):
     assert "ask for this" not in message.body and "ask for this" not in html
 
 
-def test_alert_goes_to_every_member(owned_chat, alert, outbox, user_factory):
+def test_alert_goes_to_members_with_chat_access(owned_chat, alert, outbox, user_factory):
     colleague = user_factory()
     owned_chat.workspace.members.add(colleague)
+    add_bots_only_staff(owned_chat, user_factory())
     ask(owned_chat)
     send_person_alert(open_request(owned_chat, SESSION).pk)
     [message] = outbox.outbox

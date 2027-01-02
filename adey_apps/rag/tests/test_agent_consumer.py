@@ -1,15 +1,17 @@
 import pytest
 from asgiref.sync import async_to_sync
+from channels.db import database_sync_to_async
 from django.urls import reverse
 from django.utils.timezone import now
 from rest_framework_simplejwt.tokens import AccessToken
 
+from adey_apps.rag.consumers import AgentConsumer
 from adey_apps.rag.handoff import save_message
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import request_person
 from adey_apps.rag.tests.live import agent_socket, call, customer_socket, subscribe
-from adey_apps.users.models import Workspace
+from adey_apps.users.models import Workspace, WorkspaceMember
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -164,17 +166,62 @@ def test_socket_follows_the_named_workspace(owned_chat, owner, chat_factory, moc
     async_to_sync(scenario)()
 
 
+def login_frame(user, workspace):
+    return {"type": "login", "token": str(AccessToken.for_user(user)), "workspace": str(workspace.identifier)}
+
+
 def test_login_to_a_strangers_workspace_is_closed(owner, user_factory):
-    frame = {
-        "type": "login",
-        "token": str(AccessToken.for_user(owner)),
-        "workspace": str(user_factory().workspaces.get().identifier),
-    }
+    frame = login_frame(owner, user_factory().workspaces.get())
 
     async def scenario():
         async with agent_socket() as ws:
             await ws.send_json_to(frame)
             assert (await ws.receive_output())["code"] == 4401
+
+    async_to_sync(scenario)()
+
+
+def test_login_needs_chat_access(owned_chat, user_factory):
+    staff = user_factory()
+    owned_chat.workspace.members.add(staff, through_defaults={"can_chat": False, "can_manage_bots": True})
+    frame = login_frame(staff, owned_chat.workspace)
+
+    async def scenario():
+        async with agent_socket() as ws:
+            await ws.send_json_to(frame)
+            assert await ws.receive_output() == {"type": "websocket.close", "code": 4401}
+
+    async_to_sync(scenario)()
+
+
+def test_second_login_is_refused(owned_chat, owner):
+    frame = login_frame(owner, owned_chat.workspace)
+
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await ws.send_json_to(frame)
+            assert await ws.receive_output() == {"type": "websocket.close", "code": 4401}
+
+    async_to_sync(scenario)()
+
+
+def test_removed_while_logging_in(owned_chat, owner, mocker):
+    # the close must come from the login itself
+    mocker.patch("adey_apps.users.signals.disconnect_member")
+    mark_seen = vars(AgentConsumer)["mark_seen"].func
+
+    def removed_first(consumer):
+        WorkspaceMember.objects.filter(pk=consumer.member.pk).delete()
+        return mark_seen(consumer)
+
+    mocker.patch.object(AgentConsumer, "mark_seen", database_sync_to_async(removed_first))
+    frame = login_frame(owner, owned_chat.workspace)
+
+    async def scenario():
+        async with agent_socket() as ws:
+            await ws.send_json_to(frame)
+            assert await ws.receive_output() == {"type": "websocket.close", "code": 4403}
+            assert await ws.receive_nothing()
 
     async_to_sync(scenario)()
 
@@ -195,14 +242,49 @@ def test_second_member_sees_the_same_conversation(owned_chat, owner, user_factor
     async_to_sync(scenario)()
 
 
+def switch_chats_off(chat, user):
+    member = WorkspaceMember.objects.get(workspace=chat.workspace, user=user)
+    member.is_admin, member.can_chat, member.can_manage_bots = False, False, True
+    member.save()
+
+
 leaving = pytest.mark.parametrize("leave", [
     lambda chat, user: chat.workspace.members.remove(user),
     lambda chat, user: user.delete(),
-], ids=["removed", "deleted"])
+    switch_chats_off,
+], ids=["removed", "deleted", "chats-off"])
 
 
 @leaving
-def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave):
+def test_socket_closes_at_once_when_access_is_lost(owned_chat, owner, leave):
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await call(leave, owned_chat, owner)
+            assert await ws.receive_output(timeout=2) == {"type": "websocket.close", "code": 4403}
+
+    async_to_sync(scenario)()
+
+
+def test_other_members_stay_connected(owned_chat, owner, user_factory):
+    colleague = user_factory()
+    workspace = owned_chat.workspace
+    workspace.members.add(colleague)
+
+    async def scenario():
+        async with agent_socket(owner, workspace) as staying, agent_socket(colleague, workspace) as removed:
+            await subscribe(staying, owned_chat, "a")
+            await call(workspace.members.remove, colleague)
+            assert (await removed.receive_output(timeout=2))["code"] == 4403
+            await call(save_message, owned_chat, "a", "still here", "HUMAN")
+            assert (await staying.receive_json_from())["message"]["message"] == "still here"
+
+    async_to_sync(scenario)()
+
+
+@leaving
+def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave, mocker):
+    mocker.patch("adey_apps.users.signals.disconnect_member")
+
     async def scenario():
         async with agent_socket(owner) as ws:
             await call(leave, owned_chat, owner)
@@ -213,6 +295,7 @@ def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave):
 
 @leaving
 def test_socket_of_someone_who_left_is_closed(owned_chat, owner, leave, mocker):
+    mocker.patch("adey_apps.users.signals.disconnect_member")
     mocker.patch("adey_apps.rag.consumers.SEEN_INTERVAL", 0.3)
     # login, a heartbeat that fails and must not end the checks, and the one that closes the socket
     mocker.patch("adey_apps.rag.consumers.now", side_effect=[now(), OSError, now()])
@@ -221,7 +304,7 @@ def test_socket_of_someone_who_left_is_closed(owned_chat, owner, leave, mocker):
         async with agent_socket(owner) as ws:
             await subscribe(ws, owned_chat, "a")
             await call(leave, owned_chat, owner)
-            assert await ws.receive_output(timeout=2) == {"type": "websocket.close", "code": 4401}
+            assert await ws.receive_output(timeout=2) == {"type": "websocket.close", "code": 4403}
 
     async_to_sync(scenario)()
 

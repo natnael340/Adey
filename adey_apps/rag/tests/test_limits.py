@@ -52,14 +52,12 @@ def test_usage_is_counted_per_workspace(chat, chat_factory, subscribe_owner, mai
 
 
 @pytest.mark.django_db
-def test_every_member_is_warned(chat, user_factory, subscribe_owner, mocker):
+def test_only_the_admin_is_warned(chat, user_factory, subscribe_owner, mocker):
     subscribe_owner(chat, 1)
-    colleague = user_factory()
-    chat.workspace.members.add(colleague)
+    chat.workspace.members.add(user_factory())
     queue = mocker.patch("adey_apps.rag.limits.send_usage_warning.delay")
     receive_question(chat, "a", "hello")
-    assert queue.call_count == 2
-    queue.assert_has_calls([mocker.call(chat.user.email, 1, 1), mocker.call(colleague.email, 1, 1)], any_order=True)
+    queue.assert_called_once_with(chat.user.email, 1, 1)
 
 
 @pytest.mark.django_db

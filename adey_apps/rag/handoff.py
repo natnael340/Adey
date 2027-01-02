@@ -30,6 +30,10 @@ def agent_group(chat: Chat, session_id: str) -> str:
     return conversation_group(chat, session_id) + ".agent"
 
 
+def member_group(member_id: int) -> str:
+    return f"member.{member_id}"
+
+
 def save_message(chat: Chat, session_id: str, text: str, message_type: str, **extra) -> Message:
     message = Message.objects.create(chat=chat, session_id=session_id, message=text, message_type=message_type, **extra)
     push_message(message)
@@ -68,8 +72,16 @@ def post_to_customer(chat: Chat, session_id: str, text: str, message_type: str) 
     return message
 
 
+def disconnect_member(member_id: int) -> None:
+    _send(member_group(member_id), {"type": "access.removed"})
+
+
 def _push(group: str, frame: dict) -> None:
-    args = ("group_send", group, {"type": "conversation.message", "frame": frame})
+    _send(group, {"type": "conversation.message", "frame": frame})
+
+
+def _send(group: str, event: dict) -> None:
+    args = ("group_send", group, event)
     if server_loop and server_loop.is_running():
         asyncio.run_coroutine_threadsafe(channel_call(*args), server_loop).result()
     else:

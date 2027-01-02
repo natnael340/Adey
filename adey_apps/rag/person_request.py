@@ -22,7 +22,7 @@ def workspace_group(workspace_id: int) -> str:
 
 def team_is_available(chat: Chat) -> bool:
     return WorkspaceMember.objects.filter(
-        workspace_id=chat.workspace_id, dashboard_seen_at__gt=now() - SEEN_WITHIN
+        workspace_id=chat.workspace_id, can_chat=True, dashboard_seen_at__gt=now() - SEEN_WITHIN
     ).exists()
 
 

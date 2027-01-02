@@ -9,12 +9,14 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer, JsonWebsocketConsumer
 from channels.exceptions import DenyConnection
 from django.utils.timezone import now
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from adey_apps.rag import delivery
 from adey_apps.rag.passes import PassResult, answer
 from adey_apps.rag.models import Chat, Message, MessageTypeChoices
-from adey_apps.rag.handoff import agent_group, channel_call, conversation_group, is_handed_off, save_message
+from adey_apps.rag.handoff import (
+    agent_group, channel_call, conversation_group, is_handed_off, member_group, save_message
+)
 from adey_apps.rag.person_request import note_failure, workspace_group
 from adey_apps.rag.serializers import SessionMessageSerializer
 from adey_apps.adey_commons.permissions import origin_allowed
@@ -28,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 LOGIN_TIMEOUT = 10
 LOGIN_FAILED = 4401
+ACCESS_REMOVED = 4403
 LOGIN_TIMED_OUT = 4408
 TRY_AGAIN_LATER = 4013  # autobahn, under Daphne, refuses to send 1013
 SNAPSHOT_SIZE = 100
@@ -194,18 +197,23 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
                 await self.unsubscribe(chat, ref)
 
     async def login(self, token, workspace):
+        if self.member:
+            await self.close(code=LOGIN_FAILED)
+            return
         self.login_timer.cancel()
         try:
             self.member = await self.authenticate(token, workspace)
         except APIException:
             await self.close(code=LOGIN_FAILED)
             return
-        if self.seen_timer is None:
-            group = workspace_group(self.member.workspace_id)
+        for group in (workspace_group(self.member.workspace_id), member_group(self.member.pk)):
             self.subscriptions.add(group)
             await channel_call("group_add", group, self.channel_name)
-            await self.mark_seen()
-            self.seen_timer = asyncio.create_task(self.keep_seen())
+        # after joining, so access lost in between is not missed
+        if not await self.mark_seen():
+            await self.close(code=ACCESS_REMOVED)
+            return
+        self.seen_timer = asyncio.create_task(self.keep_seen())
         await self.send_json({"type": "ready"})
 
     async def keep_seen(self):
@@ -213,7 +221,7 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
             await asyncio.sleep(SEEN_INTERVAL)
             try:
                 if not await self.mark_seen():
-                    await self.close(code=LOGIN_FAILED)
+                    await self.close(code=ACCESS_REMOVED)
                     return
             except Exception:
                 logger.exception("could not mark user %s as seen", self.member.user_id)
@@ -237,19 +245,26 @@ class AgentConsumer(AsyncJsonWebsocketConsumer):
     async def conversation_message(self, event):
         await self.send_json(event["frame"])
 
+    async def access_removed(self, event):
+        await self.close(code=ACCESS_REMOVED)
+
     @database_sync_to_async
     def authenticate(self, token, workspace):
         auth = JWTAuthentication()
-        return get_membership(auth.get_user(auth.get_validated_token(token)), workspace)
+        member = get_membership(auth.get_user(auth.get_validated_token(token)), workspace)
+        if not member.can_chat:
+            raise PermissionDenied
+        return member
 
     @database_sync_to_async
     def mark_seen(self):
-        return WorkspaceMember.objects.filter(pk=self.member.pk).update(dashboard_seen_at=now())
+        return WorkspaceMember.objects.filter(pk=self.member.pk, can_chat=True).update(dashboard_seen_at=now())
 
     @database_sync_to_async
     def find_chat(self, bot_slug, session_id):
         return Chat.objects.filter(
-            workspace__workspacemember=self.member.pk, slug=bot_slug, message__session_id=session_id
+            workspace__workspacemember=self.member.pk, workspace__workspacemember__can_chat=True,
+            slug=bot_slug, message__session_id=session_id,
         ).first()
 
     @database_sync_to_async

@@ -56,7 +56,8 @@ def receive_question(chat, session_id: str, text: str, *, client_id=None) -> tup
         push_message(question)
     if notify:
         try:
-            for email in chat.workspace.members.values_list("email", flat=True):
+            admins = chat.workspace.workspacemember_set.filter(is_admin=True)
+            for email in admins.values_list("user__email", flat=True):
                 send_usage_warning.delay(email, used, limit)
         except Exception:
             logger.exception("Could not queue monthly usage warning for workspace %s", chat.workspace_id)
