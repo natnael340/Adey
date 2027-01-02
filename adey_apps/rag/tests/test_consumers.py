@@ -72,12 +72,12 @@ def test_limit_passes_question_and_follow_up_to_team(chat, mocker, settings, sub
             frame = await customer.receive_json_from()
             assert frame == {
                 "type": "message", "message_type": "AI", "sender": "SYSTEM",
-                "message": PERSON_AWAY,
+                "message": PERSON_AWAY["en"],
             }
             await customer.send_json_to({"type": "message", "message": "more"})
             assert await customer.receive_nothing()
             await customer.send_json_to({"type": "message", "message": "sam@example.com"})
-            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED
+            assert (await customer.receive_json_from())["message"] == PERSON_CONTACT_SAVED["en"]
 
     async_to_sync(scenario)()
     answer.assert_not_called()
@@ -394,7 +394,7 @@ def test_failed_retry_over_limit_goes_to_team_once(consumer, chat, mocker, alert
     consumer.receive_json(TURN)
     assert consumer.send_json.call_args.args[0] == frame
     assert Message.objects.filter(message_type="HUMAN").count() == 1
-    assert Message.objects.get(message_type="SYSTEM").message == PERSON_AWAY
+    assert Message.objects.get(message_type="SYSTEM").message == PERSON_AWAY["en"]
     assert open_request(chat, "session-1").reason == "limit_reached"
     alert.delay.assert_called_once()
     warning.assert_called_once()
@@ -430,13 +430,13 @@ def test_limit_resend_and_reconnect_deliver_each_notice_once(chat, settings, sub
         async with customer_socket(chat, "a") as second:
             await second.send_json_to({"type": "sync", "after": done["id"]})
             rows = (await second.receive_json_from())["messages"]
-            assert [(r["sender"], r["message"]) for r in rows] == [("SYSTEM", PERSON_AWAY)]
+            assert [(r["sender"], r["message"]) for r in rows] == [("SYSTEM", PERSON_AWAY["en"])]
             await second.send_json_to(TURN)
             assert await second.receive_json_from() == done
             await second.send_json_to(contact)
             saved = await second.receive_json_from()
             assert saved["type"] == "done" and saved["client_id"] == "contact"
-            assert (await second.receive_json_from())["message"] == PERSON_CONTACT_SAVED
+            assert (await second.receive_json_from())["message"] == PERSON_CONTACT_SAVED["en"]
             await second.send_json_to(contact)
             assert await second.receive_json_from() == saved
             assert await second.receive_nothing()

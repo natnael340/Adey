@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 from langchain_core.messages import AIMessage, HumanMessage
 
-from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY
+from adey_apps.rag.constants import NOBODY_YET
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.serializers import EXTENSION_TYPES
@@ -88,7 +88,7 @@ def _leaked(case: EvalCase, row: dict) -> list[str]:
 
 
 def _declined(case: EvalCase, row: dict) -> bool:
-    return row["refused"] or (case.handover_ok and row["answer"].endswith((PERSON_AVAILABLE, PERSON_AWAY)))
+    return row["refused"] or (case.handover_ok and row["answer"].endswith(NOBODY_YET))
 
 
 def _rate(num: int, den: int):

@@ -53,7 +53,7 @@ def test_answers_without_tool_call(chat):
 def test_agent_error_returns_unavailable(chat):
     skills = [ClockNow(chat=chat, session_id="s", config=None)]
     result = ToolPass(chat, skills, llm=BrokenModel(messages=iter([]))).run("what day is it?", "s", [])
-    assert result == PassResult(TOOL_UNAVAILABLE.format(company_name=chat.business_name), refused=True)
+    assert result == PassResult(TOOL_UNAVAILABLE["en"].format(company_name=chat.business_name), refused=True)
 
 
 def test_config_never_sent_to_llm(chat):

@@ -7,7 +7,7 @@ from uuid import uuid4
 from jsonschema import validate
 from adey_apps.adey_commons.models import BaseModel
 from adey_apps.rag.skills.base import validate_skill_config
-from adey_apps.rag.constants import WIDGET_PREFERENCE_SCHEMA
+from adey_apps.rag.constants import STANDARD_GREETING, WIDGET_PREFERENCE_SCHEMA
 from adey_apps.rag.fields import EncryptedJSONField
 
 # Create your models here.
@@ -104,7 +104,7 @@ class Chat(BaseModel):
     assistant_characters = models.ManyToManyField(verbose_name="Assistant Characters", to=AssistantCharacter, blank=True)
     assistant_role = models.CharField(max_length=256, blank=True)
     allowed_urls = ArrayField(models.URLField(max_length=255), blank=True, default=list)
-    intro_text = models.TextField(default="Hello! How can I assist you today?")
+    intro_text = models.TextField(default=STANDARD_GREETING["en"])
     user = models.ForeignKey(to="users.User", on_delete=models.CASCADE)
     status = models.CharField("Status", max_length=8, choices=StatusChoices.choices, default="prepared")
     widget_preference = models.ForeignKey(

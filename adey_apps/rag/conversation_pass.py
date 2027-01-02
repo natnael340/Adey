@@ -43,5 +43,6 @@ class ConversationPass:
         logger.info("conversation chat=%s unanswered=%s outcome=%s",
                     self.chat.pk, self.unanswered, "answered" if reply else "error")
         if not reply:
-            reply = (RAG_REFUSAL if self.unanswered else CONVERSATION_FALLBACK).format(company_name=company_name)
+            reply = (RAG_REFUSAL if self.unanswered else CONVERSATION_FALLBACK)[self.language]
+            reply = reply.format(company_name=company_name)
         return PassResult(answer=reply, refused=self.unanswered)

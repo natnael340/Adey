@@ -91,7 +91,7 @@ class RagPass:
             logger.info(
                 "rag chat=%s retrieved=%d selected=%d outcome=%s", self.chat.slug, retrieved, selected, outcome
             )
-            return result or PassResult(answer=RAG_REFUSAL.format(company_name=self.chat.business_name), refused=True)
+            return result or PassResult(answer=RAG_REFUSAL[self.language].format(company_name=self.chat.business_name), refused=True)
 
         query = self.condense(question, history)
         chat_id = str(self.chat.identifier)

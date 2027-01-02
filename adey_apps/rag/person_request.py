@@ -32,10 +32,13 @@ def recently_alerted(request: PersonRequest | None) -> bool:
     return request is not None and now() - request.alerted_at < ALERT_AGAIN_AFTER
 
 
-def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "") -> str:
+def request_person(
+    chat: Chat, session_id: str, reason: str, *, contact: str = "", language: str | None = None
+) -> str:
     """Alerts the owner that a customer needs a person and returns what to tell the customer."""
+    language = language or chat.session_language(session_id)
     if is_handed_off(chat, session_id):
-        return PERSON_AVAILABLE
+        return PERSON_AVAILABLE[language]
     alert = {"reason": reason, "alerted_at": now()}
     request, created = PersonRequest.objects.get_or_create(
         chat=chat, session_id=session_id, defaults={**alert, "contact": contact}
@@ -45,9 +48,10 @@ def request_person(chat: Chat, session_id: str, reason: str, *, contact: str = "
         push_waiting(chat, session_id, True)
         _queue_alert(request)
     if request.contact:
-        return PERSON_CONTACT_SAVED
+        return PERSON_CONTACT_SAVED[language]
     chat.user.refresh_from_db(fields=["dashboard_seen_at"])
-    return PERSON_REPLY_PREFIX.get(reason, "") + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)
+    prefix = PERSON_REPLY_PREFIX[reason][language] if reason in PERSON_REPLY_PREFIX else ""
+    return prefix + (PERSON_AVAILABLE if team_is_available(chat) else PERSON_AWAY)[language]
 
 
 def note_failure(question: Message) -> str | None:
@@ -63,7 +67,9 @@ def note_failure(question: Message) -> str | None:
     return None
 
 
-def save_contact(chat: Chat, session_id: str, text: str, *, after_commit: bool = False) -> str:
+def save_contact(
+    chat: Chat, session_id: str, text: str, *, after_commit: bool = False, language: str | None = None
+) -> str:
     request = open_request(chat, session_id)
     if request:
         request.contact = text
@@ -72,7 +78,7 @@ def save_contact(chat: Chat, session_id: str, text: str, *, after_commit: bool =
             transaction.on_commit(lambda: _queue_alert(request))
         else:
             _queue_alert(request)
-    return PERSON_CONTACT_SAVED
+    return PERSON_CONTACT_SAVED[language or chat.session_language(session_id)]
 
 
 def close_request(chat: Chat, session_id: str) -> None:

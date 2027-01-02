@@ -24,7 +24,7 @@ def test_run_refuses_when_nothing_retrieved(db, chat, mocker):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
     llm = ScriptedLLM()
     result = RagPass(chat, llm=llm).run("anything", "s", [])
-    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name) and result.sources == []
+    assert result.refused and result.answer == RAG_REFUSAL["en"].format(company_name=chat.business_name) and result.sources == []
     assert llm.calls == []
 
 
@@ -32,7 +32,7 @@ def test_run_refuses_greeting_without_generating(db, chat, mocker):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=CHUNKS)
     llm = ScriptedLLM(PassageSelection(ids=[]))
     result = RagPass(chat, llm=llm).run("hi", "s", [])
-    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
+    assert result.refused and result.answer == RAG_REFUSAL["en"].format(company_name=chat.business_name)
     assert len(llm.calls) == 1
 
 
@@ -46,7 +46,7 @@ def test_run_refuses_greeting_without_generating(db, chat, mocker):
 def test_run_refuses_invalid_answers(db, chat, mocker, answer):
     mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=CHUNKS)
     result = RagPass(chat, llm=ScriptedLLM(PassageSelection(ids=["P1"]), answer)).run("q", "s", [])
-    assert result.refused and result.answer == RAG_REFUSAL.format(company_name=chat.business_name)
+    assert result.refused and result.answer == RAG_REFUSAL["en"].format(company_name=chat.business_name)
     assert result.sources == []
 
 

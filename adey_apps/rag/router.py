@@ -108,9 +108,9 @@ class RouterPass:
         logger.info("router chat=%s route=%s reason=%s language=%s",
                     self.chat.pk, decision.name, decision.reason, language)
         if decision.name in (HUMAN_REQUEST, ANGRY):
-            result = PassResult(request_person(self.chat, session_id, decision.name))
+            result = PassResult(request_person(self.chat, session_id, decision.name, language=language))
         elif decision.name == CONTACT_DETAILS:
-            result = PassResult(save_contact(self.chat, session_id, question))
+            result = PassResult(save_contact(self.chat, session_id, question, language=language))
         elif decision.name == "tools":
             result = ToolPass(self.chat, skills, language=language).run(question, session_id, history)
         elif decision.name == CONVERSATION:

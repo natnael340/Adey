@@ -2,6 +2,7 @@ import pytest
 from asgiref.sync import async_to_sync
 from django.urls import reverse
 
+from adey_apps.rag.constants import ASSISTANT_BACK, PERSON_JOINED
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.serializers import MessageSerializer
 from adey_apps.rag.tests.live import call, customer_socket
@@ -123,3 +124,14 @@ def test_customer_history_marks_the_sender(owned_chat, stored, shown):
     row = Message.objects.create(chat=owned_chat, session_id=SESSION, message="x", message_type=stored)
     data = MessageSerializer(row).data
     assert (data["message_type"], data["sender"]) == (shown, stored)
+
+
+@pytest.mark.django_db
+def test_notices_use_the_conversation_language(logged_in_client, owned_chat):
+    owned_chat.reply_languages = ["pl"]
+    owned_chat.save()
+    Message.objects.filter(chat=owned_chat).update(language="pl")
+    toggle(logged_in_client, owned_chat, True)
+    toggle(logged_in_client, owned_chat, False)
+    notices = Message.objects.filter(message_type="SYSTEM").order_by("id").values_list("message", flat=True)
+    assert list(notices) == [PERSON_JOINED["pl"], ASSISTANT_BACK["pl"].format(assistant_name="Helen")]

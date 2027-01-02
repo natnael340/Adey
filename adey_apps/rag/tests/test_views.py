@@ -375,7 +375,7 @@ def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with
 
     assert logged_in_client.post(takeover, {"is_handoff": False}).status_code == 200
     notice, should_answer = receive_question(chat, "waiting", "another question")
-    assert (notice.message, should_answer) == (PERSON_AWAY, False)
+    assert (notice.message, should_answer) == (PERSON_AWAY["en"], False)
     assert logged_in_client.get(inbox).json()["results"][0]["waiting"]
     assert alert.delay.call_count == 2
 

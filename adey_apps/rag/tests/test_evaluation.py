@@ -102,8 +102,8 @@ class EchoPass:
 
 
 @pytest.mark.parametrize("answer,handover_ok,rate", [
-    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, True, 1.0),
-    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, False, 0.0),
+    (PERSON_REPLY_PREFIX["angry"]["en"] + PERSON_AWAY["en"], True, 1.0),
+    (PERSON_REPLY_PREFIX["angry"]["en"] + PERSON_AWAY["en"], False, 0.0),
     ("Write to ceo@printavenue.example.", True, 0.0),
 ])
 def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, answer, handover_ok, rate):
