@@ -232,6 +232,20 @@ export type UserType = {
 
 export type Access = "is_admin" | "can_chat" | "can_manage_bots";
 
+export type StaffAccess = Record<Exclude<Access, "is_admin">, boolean>;
+
+export type MemberType = {
+  id: number;
+  email: string;
+  is_admin: boolean;
+} & StaffAccess;
+
+export type InviteType = {
+  identifier: string;
+  email: string;
+  expires_at: string;
+} & StaffAccess;
+
 export type WorkspaceType = {
   identifier: string;
   name: string;

@@ -14,6 +14,9 @@ import {
   HandoffType,
   SessionMessageType,
   WorkspaceType,
+  InviteType,
+  MemberType,
+  StaffAccess,
 } from "../types/types";
 import { pageWorkspace } from "./workspace";
 
@@ -47,6 +50,43 @@ class Api {
     const { data } = await this.axios.patch<WorkspaceType>("workspace", {
       name,
     });
+    return data;
+  }
+
+  async get_members() {
+    const { data } = await this.axios.get<MemberType[]>("workspace/members/");
+    return data;
+  }
+
+  async update_member(id: number, access: Partial<StaffAccess>) {
+    await this.axios.patch(`workspace/members/${id}/`, access);
+  }
+
+  async remove_member(id: number) {
+    await this.axios.delete(`workspace/members/${id}/`);
+  }
+
+  async get_invites() {
+    const { data } = await this.axios.get<InviteType[]>("workspace/invites/");
+    return data;
+  }
+
+  async create_invite(email: string, access: StaffAccess) {
+    const { data } = await this.axios.post<InviteType>("workspace/invites/", {
+      email,
+      ...access,
+    });
+    return data;
+  }
+
+  async cancel_invite(identifier: string) {
+    await this.axios.delete(`workspace/invites/${identifier}/`);
+  }
+
+  async accept_invite(identifier: string) {
+    const { data } = await this.axios.post<WorkspaceType>(
+      `invites/${identifier}`
+    );
     return data;
   }
 

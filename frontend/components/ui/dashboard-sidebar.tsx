@@ -25,6 +25,7 @@ import {
   MessageCircle,
   LogOut,
   User,
+  Users,
   ChevronUp,
   Pencil,
 } from "lucide-react";
@@ -48,6 +49,7 @@ const BUILD_FEATURES = [
   { title: "Dashboard", icon: LayoutGrid, href: "/dashboard", access: "can_manage_bots" },
   { title: "Bots", icon: Bot, href: "/dashboard/bots", access: "can_manage_bots" },
   { title: "Messages", icon: MessageCircle, href: "/dashboard/messages", access: "can_chat" },
+  { title: "Team", icon: Users, href: "/dashboard/team", access: "is_admin" },
 ] as const;
 
 type PropType = {

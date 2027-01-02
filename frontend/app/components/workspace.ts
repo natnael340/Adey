@@ -1,6 +1,20 @@
 import { Access, WorkspaceType } from "../types/types";
 
 export const WORKSPACE_COOKIE = "adey_workspace";
+export const INVITE_COOKIE = "adey_invite";
+
+const setCookie = (name: string, value = "", maxAge = 0) => {
+  document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax`;
+};
+
+// Brings someone back to the invite after they sign up or sign in; see middleware.ts.
+export const rememberInvite = (identifier: string) =>
+  setCookie(INVITE_COOKIE, identifier, 604800);
+
+export const forgetInvite = () => setCookie(INVITE_COOKIE);
+
+export const isInviteId = (value = "") =>
+  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 
 // Only a UUID: the server ignores a cookie it can't decode, and the two must agree.
 export const browserWorkspace = (): string | undefined =>
@@ -12,9 +26,7 @@ export const browserWorkspace = (): string | undefined =>
 export const pageWorkspace = browserWorkspace();
 
 export const selectWorkspace = (identifier?: string) => {
-  document.cookie = `${WORKSPACE_COOKIE}=${identifier ?? ""}; path=/; max-age=${
-    identifier ? 31536000 : 0
-  }; samesite=lax`;
+  setCookie(WORKSPACE_COOKIE, identifier, identifier ? 31536000 : 0);
   window.location.assign("/dashboard");
 };
 

@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { WORKSPACE_COOKIE } from "./app/components/workspace";
+import { INVITE_COOKIE, WORKSPACE_COOKIE, isInviteId } from "./app/components/workspace";
 
-// Alert emails link to a conversation in one workspace.
 export function middleware(request: NextRequest) {
   const url = request.nextUrl.clone();
+  // Alert emails link to a conversation in one workspace.
   const workspace = url.searchParams.get("workspace");
-  if (!workspace) return NextResponse.next();
+  if (!workspace) {
+    // The invite page removes this cookie for anyone signed in, so it can't keep them from the dashboard.
+    const invite = request.cookies.get(INVITE_COOKIE)?.value;
+    return isInviteId(invite)
+      ? NextResponse.redirect(new URL(`/invite/${invite}`, request.url))
+      : NextResponse.next();
+  }
 
   url.searchParams.delete("workspace");
   const response = NextResponse.redirect(url);

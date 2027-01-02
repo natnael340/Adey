@@ -27,6 +27,10 @@ const friendlyText: Record<string, string> = {
   unverified_account: "Verify your email before signing in.",
   network: "Can't reach Adey right now. Try again in a moment.",
   oauth: "Google sign-in didn't work. Try again, or sign in with your email.",
+  throttled: "Too many tries in a short time. Wait a while, then try again.",
+  invite_gone:
+    "This invitation has expired or was already used. Ask for a new one.",
+  unknown: "Something went wrong. Reload the page and try again.",
 };
 
 // NextAuth sends OAuth failures back as ?error=<code> on the sign-in page
@@ -47,12 +51,13 @@ const parseErrorMessage = (
     const { code, message } = error as ResponseErrorType;
     return failure(code, message);
   }
-  return {
-    messages: Object.values(error)
-      .flatMap((fieldError) => (Array.isArray(fieldError) ? fieldError : []))
-      // DRF field messages often start lowercase ("user with this email already exists.")
-      .map((e) => e.message.charAt(0).toUpperCase() + e.message.slice(1)),
-  };
+  const messages = Object.values(error)
+    .flatMap((fieldError) => (Array.isArray(fieldError) ? fieldError : []))
+    // the reply to an expired token nests objects here instead of text
+    .filter((e) => typeof e.message === "string")
+    // DRF field messages often start lowercase ("user with this email already exists.")
+    .map((e) => e.message.charAt(0).toUpperCase() + e.message.slice(1));
+  return messages.length ? { messages } : failure("unknown");
 };
 
 // For api.* calls: a backend reply becomes its messages, no reply means the network failed
@@ -60,6 +65,14 @@ export const apiFailure = (e: unknown): AuthErrorMessage => {
   const data = e instanceof AxiosError ? e.response?.data : undefined;
   if (!data || typeof data !== "object") return failure("network");
   return parseErrorMessage(data);
+};
+
+export const INVITE_GONE = failure("invite_gone");
+
+// Only the API's own "not found" means the invite is gone: a proxy can answer 404 while the API restarts.
+export const inviteFailure = (e: unknown): AuthErrorMessage => {
+  const failed = apiFailure(e);
+  return failed.code === "not_found" ? INVITE_GONE : failed;
 };
 
 export type AuthResult = AuthErrorMessage & { ok: boolean };

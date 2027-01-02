@@ -25,7 +25,7 @@ export function AuthCard({
 }) {
   return (
     <div className="rounded-lg border border-adey-mist bg-adey-paper p-6 shadow-sm">
-      <div className="text-center">
+      <div className="break-words text-center">
         <h1 className="text-xl font-bold">{title}</h1>
         {subtitle && (
           <p className="mt-1 text-balance text-sm text-adey-seed/70">
