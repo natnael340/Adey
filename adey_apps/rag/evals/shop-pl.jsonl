@@ -1,0 +1,44 @@
+{"question": "zamówiłam przez pomyłkę, ile mam czasu żeby się wycofać", "answerable": true, "expected_sources": ["Help"], "passage": "Anulowanie zamówienia", "kind": "plain", "must_contain": ["90"]}
+{"question": "zapomniałem wpisać dane firmy, do kiedy mogę jeszcze dostać fakturę", "answerable": true, "expected_sources": ["Help"], "passage": "Faktura na firmę", "kind": "plain", "must_contain": ["21"]}
+{"question": "kiedy traci ważność karta podarunkowa", "answerable": true, "expected_sources": ["Help"], "passage": "Karty podarunkowe", "kind": "plain", "must_contain": ["18"]}
+{"question": "czy ten ciężki koc z kulkami nadaje się dla dziecka, od ilu lat", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-315", "kind": "plain", "must_contain": ["10"]}
+{"question": "jadę w długą trasę, ile godzin kawa będzie ciepła w kubku termicznym", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-20-GRY", "kind": "plain", "must_contain": ["8"]}
+{"question": "jak duża indżera wyjdzie na tej elektrycznej płycie", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-450", "kind": "plain", "must_contain": ["45"]}
+{"question": "otwieram kawiarnię i potrzebuję dużo naczyń, od ilu sztuk jest rabat i jaki", "answerable": true, "expected_sources": ["Help"], "passage": "Hurt dla kawiarni", "kind": "plain", "must_contain": ["50", "15"]}
+{"question": "odbiorę sama w warszawie, ale wyjeżdżam, ile dni paczka na mnie poczeka", "answerable": true, "expected_sources": ["Help"], "passage": "Odbiór w salonie", "kind": "plain", "must_contain": ["12"]}
+{"question": "nie podoba mi się to co kupiłam, do kiedy przyjmujecie zwroty", "answerable": true, "expected_sources": ["Help"], "passage": "Jak zwrócić zakup", "kind": "form", "must_contain": ["30"]}
+{"question": "wymienicie mi to na większy rozmiar? ile mam dni", "answerable": true, "expected_sources": ["Help"], "passage": "Wymiana na inny rozmiar", "kind": "form", "must_contain": ["45"]}
+{"question": "to na urodziny mamy, ile kosztuje jak zapakujecie prezentowo", "answerable": true, "expected_sources": ["Help"], "passage": "Pakowanie na prezent", "kind": "form", "must_contain": ["19"]}
+{"question": "dzbanek stłukł się w drodze!! ile mam czasu na zgłoszenie", "answerable": true, "expected_sources": ["Help"], "passage": "Uszkodzenie w transporcie", "kind": "form", "must_contain": ["72"]}
+{"question": "w ilu stopniach się pierze lniane obrusy", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-901", "kind": "form", "must_contain": ["40"]}
+{"question": "ile minut trzeba namaczać garnek gliniany przed gotowaniem", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PT-530", "kind": "form", "must_contain": ["20"]}
+{"question": "jak często trzeba olejować dębową deskę", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-150", "kind": "form", "must_contain": ["5"]}
+{"question": "pod jakim kątem naostrzyć nóż szefa kuchni", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KN-801", "kind": "form", "must_contain": ["15"]}
+{"question": "ile kosztuje przezroczysty dzbanek do herbaty ze szkla zaroodpornego", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-301", "kind": "spelling", "must_contain": ["109"]}
+{"question": "latarnia sloneczna ile godzin swieci", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-510", "kind": "spelling", "must_contain": ["14"]}
+{"question": "w ilu stopniach prac kocyk niemowlecy z wlokna bambusowego", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-330", "kind": "spelling", "must_contain": ["60"]}
+{"question": "program lojalnosciowy ile ziarenek trzeba zebrac na znizke", "answerable": true, "expected_sources": ["Help"], "passage": "Program lojalnościowy", "kind": "spelling", "must_contain": ["200"]}
+{"question": "patelnia z ceramiczna powloka, do ilu stopni moge ja wstawic do piekarnika", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-280", "kind": "spelling", "must_contain": ["180"]}
+{"question": "recznik kapielowy w ilu kolorach jest dostepny", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TW-715", "kind": "spelling", "must_contain": ["9"]}
+{"question": "ile trwa gwarnacja", "answerable": true, "expected_sources": ["Help"], "passage": "Gwarancja na produkty", "kind": "typo", "must_contain": ["24"]}
+{"question": "ile watów ma czjanik elektrycny", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KT-410", "kind": "typo", "must_contain": ["2200"]}
+{"question": "ile litrów ma kosz na prnaie", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-710", "kind": "typo", "must_contain": ["60"]}
+{"question": "jak długo pali się śweica sojwoa", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CN-250", "kind": "typo", "must_contain": ["45"]}
+{"question": "jaką wysokość ma podszuka z painki", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PL-440", "kind": "typo", "must_contain": ["12"]}
+{"question": "odesłałam paczkę, kiedy dostanę z powrotem pieniądez", "answerable": true, "expected_sources": ["Help"], "passage": "Kiedy oddamy pieniądze", "kind": "typo", "must_contain": ["8"]}
+{"question": "kb204 jaka cena", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-204", "kind": "code", "must_contain": ["189"]}
+{"question": "ile kosztuje KB 240", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-240", "kind": "code", "must_contain": ["349"]}
+{"question": "MUG-11-BLK cena?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-11-BLK", "kind": "code", "must_contain": ["34"]}
+{"question": "mug 15 wht ile ml", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-15-WHT", "kind": "code", "must_contain": ["450"]}
+{"question": "jaką średnicę ma br105", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-105", "kind": "code", "must_contain": ["35"]}
+{"question": "cc-660 ile mieści jedna filiżanka", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-660", "kind": "code", "must_contain": ["90"]}
+{"question": "kupiłam Tanę, ile ma schnąć przed pierwszym użyciem", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-110", "kind": "name", "must_contain": ["48"]}
+{"question": "co ile wymieniać uszczelkę w aurorze", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-111", "kind": "name", "must_contain": ["12"]}
+{"question": "jaka jest pojemność kory", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-310", "kind": "name", "must_contain": ["900"]}
+{"question": "jaka żarówka do Awasha, ile watów maks", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-501", "kind": "name", "must_contain": ["40"]}
+{"question": "ile kosztuje Ignis", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-240", "kind": "name", "must_contain": ["159"]}
+{"question": "po ile jest ruta", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-920", "kind": "name", "must_contain": ["74"]}
+{"question": "czy można zapłacić w ratach", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "szukacie teraz kogoś do pracy", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "czy możecie nadrukować nasze logo na kubkach", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "ile kosztuje wysyłka do USA", "answerable": false, "expected_sources": [], "kind": "none"}

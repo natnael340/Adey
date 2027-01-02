@@ -1,0 +1,44 @@
+{"question": "በስህተት አዝዣለሁ፣ እስከ ስንት ደቂቃ ድረስ መተው እችላለሁ", "answerable": true, "expected_sources": ["Help"], "passage": "ትዕዛዝ መሰረዝ", "kind": "plain", "must_contain": ["90"]}
+{"question": "የድርጅቴን ስም ሳላስገባ ገዛሁ፣ ደረሰኝ እስከ መቼ መጠየቅ እችላለሁ", "answerable": true, "expected_sources": ["Help"], "passage": "ለድርጅት ደረሰኝ", "kind": "plain", "must_contain": ["21"]}
+{"question": "የስጦታ ካርድ ጊዜው የሚያልፈው መቼ ነው", "answerable": true, "expected_sources": ["Help"], "passage": "የስጦታ ካርዶቻችን", "kind": "plain", "must_contain": ["18"]}
+{"question": "ያ ከባዱ ጠጠር ያለበት ብርድ ልብስ ለልጅ ይሆናል? ከስንት ዓመት ጀምሮ", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-315", "kind": "plain", "must_contain": ["10"]}
+{"question": "ረጅም መንገድ ልሄድ ነው፣ በጉዞ ኩባያው ቡናው ስንት ሰዓት ሳይቀዘቅዝ ይቆያል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-20-GRY", "kind": "plain", "must_contain": ["8"]}
+{"question": "በኤሌክትሪክ ምጣዱ የሚጋገረው እንጀራ ስንት ሴንቲ ይሆናል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-450", "kind": "plain", "must_contain": ["45"]}
+{"question": "ካፌ ልከፍት ነው ብዙ ዕቃ እፈልጋለሁ፣ ከስንት ጀምሮ ነው ቅናሽ ያለው? ስንት ፐርሰንት", "answerable": true, "expected_sources": ["Help"], "passage": "ጅምላ ለካፌዎች", "kind": "plain", "must_contain": ["50", "15"]}
+{"question": "ዋርሶ መጥቼ ራሴ እወስደዋለሁ ግን አሁን ጉዞ ላይ ነኝ፣ ስንት ቀን ታስቀምጡልኛላችሁ", "answerable": true, "expected_sources": ["Help"], "passage": "ከማሳያ ክፍላችን", "kind": "plain", "must_contain": ["12"]}
+{"question": "የገዛሁትን አልወደድኩትም፣ እስከ ስንት ቀን ብመልሰው ትቀበላላችሁ", "answerable": true, "expected_sources": ["Help"], "passage": "ዕቃ መመለስ", "kind": "form", "must_contain": ["30"]}
+{"question": "በትልቅ መጠን ትቀይሩልኛላችሁ? ስንት ቀን አለኝ", "answerable": true, "expected_sources": ["Help"], "passage": "በሌላ መጠን ወይም ቀለም መቀየር", "kind": "form", "must_contain": ["45"]}
+{"question": "ለእናቴ ልደት ነው፣ በስጦታ መልክ ብትጠቀልሉልኝ ስንት ነው", "answerable": true, "expected_sources": ["Help"], "passage": "የስጦታ መጠቅለያ", "kind": "form", "must_contain": ["19"]}
+{"question": "ጥቅሉን ስከፍት ዕቃው ተሰብሮ ነበር!! በስንት ሰዓት ውስጥ ላሳውቃችሁ", "answerable": true, "expected_sources": ["Help"], "passage": "በመንገድ ላይ የደረሰ ጉዳት", "kind": "form", "must_contain": ["72"]}
+{"question": "የሊነን የጠረጴዛ ልብሶች በስንት ዲግሪ ነው የሚታጠቡት", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-901", "kind": "form", "must_contain": ["40"]}
+{"question": "የሸክላ ድስቱ ከማብሰሌ በፊት ስንት ደቂቃ መነከር አለበት", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PT-530", "kind": "form", "must_contain": ["20"]}
+{"question": "የኦክ መክተፊያው ዘይት የሚቀባው በየስንት ሳምንቱ ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-150", "kind": "form", "must_contain": ["5"]}
+{"question": "የሼፍ ቢላዋን በስንት ዲግሪ ልሳለው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KN-801", "kind": "form", "must_contain": ["15"]}
+{"question": "ከመስተዋት የተሰራው ሻይ ማፍያ ስንት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-301", "kind": "spelling", "must_contain": ["109"]}
+{"question": "የጸሀይ ፋኖሱ ለስንት ሰአት ያበራል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-510", "kind": "spelling", "must_contain": ["14"]}
+{"question": "የህጻን ብርድልብሱ በስንት ዲግሪ ይታጠባል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-330", "kind": "spelling", "must_contain": ["60"]}
+{"question": "በነጥብ ስርአቱ ቅናሽ ለማግኘት ስንት ነጥብ ያስፈልጋል", "answerable": true, "expected_sources": ["Help"], "passage": "የታማኝ ደንበኞች", "kind": "spelling", "must_contain": ["200"]}
+{"question": "አልሙኒየም መጥበሻው ኦቭን ውስጥ እስከ ስንት ዲግሪ ይችላል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-280", "kind": "spelling", "must_contain": ["180"]}
+{"question": "የገላ ፎጣው በስንት አይነት ቀለም አለ", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TW-715", "kind": "spelling", "must_contain": ["9"]}
+{"question": "ዋስተናው ለስንት ጊዜ ነው", "answerable": true, "expected_sources": ["Help"], "passage": "የዕቃ ዋስትና", "kind": "typo", "must_contain": ["24"]}
+{"question": "የኤሌትሪክ ማንቆቆሪያው ስንት ዋት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KT-410", "kind": "typo", "must_contain": ["2200"]}
+{"question": "የቆሻሻ ልብስ ቅርጫጡ ስንት ሊትር ይይዛል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-710", "kind": "typo", "must_contain": ["60"]}
+{"question": "የአኩሪ አትር ሻማው ስንት ሰዓት ይነዳል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CN-250", "kind": "typo", "must_contain": ["45"]}
+{"question": "የሚሞሪ ፎም ትራሱ ከፍታ ስንት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PL-440", "kind": "typo", "must_contain": ["12"]}
+{"question": "ዕቃውን መልሻለሁ፣ ገንዝቤን በስንት ቀን ታስገቡልኛላቹ", "answerable": true, "expected_sources": ["Help"], "passage": "ገንዘብዎ መቼ ይደርስዎታል", "kind": "typo", "must_contain": ["8"]}
+{"question": "kb204 ዋጋው ስንት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-204", "kind": "code", "must_contain": ["189"]}
+{"question": "KB 240 ስንት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-240", "kind": "code", "must_contain": ["349"]}
+{"question": "MUG-11-BLK ዋጋ?", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-11-BLK", "kind": "code", "must_contain": ["34"]}
+{"question": "mug 15 wht ስንት ሚሊ ሊትር ይይዛል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-15-WHT", "kind": "code", "must_contain": ["450"]}
+{"question": "የbr105 ስፋት ስንት ነው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BR-105", "kind": "code", "must_contain": ["35"]}
+{"question": "cc-660 አንዱ ስኒ ስንት ይይዛል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-660", "kind": "code", "must_contain": ["90"]}
+{"question": "ጣናን ገዝቻለሁ፣ ከመጠቀሜ በፊት ስንት ሰዓት ይድረቅ", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-110", "kind": "name", "must_contain": ["48"]}
+{"question": "የአውሮራ ጎማ በየስንት ጊዜው ይቀየራል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-111", "kind": "name", "must_contain": ["12"]}
+{"question": "koraው ስንት ሚሊ ሊትር ይይዛል", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TP-310", "kind": "name", "must_contain": ["900"]}
+{"question": "ለአዋሽ ስንት ዋት አምፖል ልግዛ", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-501", "kind": "name", "must_contain": ["40"]}
+{"question": "Ignis ስንት ነው ዋጋው", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-240", "kind": "name", "must_contain": ["159"]}
+{"question": "የRuta ዋጋ ንገሩኝ", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-920", "kind": "name", "must_contain": ["74"]}
+{"question": "በየወሩ ከፋፍዬ መክፈል እችላለሁ", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "አሁን ሠራተኛ እየቀጠራችሁ ነው", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "ኩባያዎቹ ላይ የድርጅታችንን አርማ ታትማላችሁ", "answerable": false, "expected_sources": [], "kind": "none"}
+{"question": "ወደ አሜሪካ ለመላክ ስንት ነው", "answerable": false, "expected_sources": [], "kind": "none"}
