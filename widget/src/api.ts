@@ -71,6 +71,11 @@ export class Conversation {
     }
   }
 
+  /** Used from the next connection on. */
+  setLanguage(language: string) {
+    this.url.searchParams.set("lang", language);
+  }
+
   connect() {
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
     clearTimeout(this.reconnect);

@@ -66,6 +66,16 @@ async function type(input: HTMLTextAreaElement, text: string) {
   await waitFor(() => expect(input.value).toBe(""));
 }
 
+function tag(content?: string) {
+  const meta = document.createElement("meta");
+  meta.name = "adey_lang";
+  if (content !== undefined) meta.content = content;
+  document.head.append(meta);
+  return meta;
+}
+
+const shownLanguage = () => host()!.shadowRoot!.querySelector<HTMLElement>(".root")!.lang;
+
 beforeEach(() => {
   document.head.innerHTML = `<meta name="adey_chat_id" content="bot-1">`;
   document.body.innerHTML = "<main>shop</main>";
@@ -84,7 +94,7 @@ test("greets a new visitor at once and only connects when the chat is opened", a
 
   fireEvent.click(ui.getByRole("button", { name: "Open chat" }));
   await ui.findByText("Welcome!");
-  expect(socket().url.href).toBe(`wss://api.getadey.com/rag/bot-1/messages/?session_id=${SESSION}&resume=1`);
+  expect(socket().url.href).toBe(`wss://api.getadey.com/rag/bot-1/messages/?session_id=${SESSION}&resume=1&lang=en`);
 
   socket().accept();
   socket().push({ message_type: "AI", message: "Welcome!" });
@@ -363,4 +373,76 @@ test("team delivery completes the turn and deduplicates a missed notice", async 
   expect(ui.queryByText("Typing…")).toBeNull();
   expect(ui.queryByText("Retry")).toBeNull();
   expect(sessionStorage.length).toBe(0);
+});
+
+
+const MANY = { language: "am", languages: ["am", "pl", "en"], greetings: { am: "ሰላም", pl: "Witamy!", en: "Welcome!" } };
+
+test.each([
+  ["pl", "pl"], ["pl-PL", "pl"], ["PL", "pl"],
+  ["", "en"], [undefined, "en"], ["undefined", "en"], ["de", "en"], ["fr", "en"],
+])("site tag %s shows %s", async (content, expected) => {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(["am-ET"]);
+  tag(content);
+  await openChat(MANY);
+  expect(shownLanguage()).toBe(expected);
+});
+
+test.each([
+  [["de-DE", "pl-PL"], "pl"], [["de-DE"], "am"], [[], "am"],
+])("without a tag, a browser set to %s shows %s", async (languages, expected) => {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
+  await openChat(MANY);
+  expect(shownLanguage()).toBe(expected);
+});
+
+test("follows the site's language button without losing the draft", async () => {
+  tag("en");
+  const { ui, input } = await openChat(MANY);
+  expect(socket().url.searchParams.get("lang")).toBe("en");
+  fireEvent.input(input, { target: { value: "dzień" } });
+  document.querySelector<HTMLMetaElement>("meta[name='adey_lang']")!.content = "pl";
+  await ui.findByPlaceholderText("Wpisz pytanie");
+  await ui.findByText("Witamy!");
+  expect(input.value).toBe("dzień");
+  expect(FakeSocket.all).toHaveLength(1);
+});
+
+test("notices when the site replaces or adds the tag", async () => {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(["am"]);
+  await openChat(MANY);
+  expect(shownLanguage()).toBe("am");
+  const meta = tag("en");
+  await waitFor(() => expect(shownLanguage()).toBe("en"));
+  meta.remove();
+  tag("pl");
+  await waitFor(() => expect(shownLanguage()).toBe("pl"));
+});
+
+test("an answered greeting stays as it was", async () => {
+  const meta = tag("en");
+  const { ui, input } = await openChat(MANY);
+  await type(input, "hi");
+  meta.content = "pl";
+  await ui.findByPlaceholderText("Wpisz pytanie");
+  ui.getByText("Welcome!");
+  expect(ui.queryByText("Witamy!")).toBeNull();
+});
+
+test("the saved greeting does not bring the old language back", async () => {
+  const meta = tag("en");
+  const { ui } = await openChat(MANY);
+  meta.content = "pl";
+  await ui.findByText("Witamy!");
+  socket().accept();
+  socket().push({ type: "snapshot", messages: [{ id: 1, message: "Welcome!", sender: "AI" }] });
+  await ui.findByText("Połączono");
+  ui.getByText("Witamy!");
+  expect(ui.queryByText("Welcome!")).toBeNull();
+});
+
+test("a visitor who returns before writing sees the greeting in the current language", async () => {
+  tag("pl");
+  const { ui } = await openChat({ ...MANY, messages: [{ id: 1, message: "Welcome!", sender: "AI" }] });
+  await ui.findByText("Witamy!");
 });
