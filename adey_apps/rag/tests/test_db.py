@@ -57,7 +57,7 @@ def test_create_chunk_table_is_idempotent(pg_vector_db):
         indexes = set(connection.execute(sqlalchemy.text(
             "SELECT indexname FROM pg_indexes WHERE tablename = 'rag_chunks'"
         )).scalars())
-    assert {"langchain_id", "content", "embedding", "chat_id", "content_tsv", "langchain_metadata"} <= columns
+    assert {"langchain_id", "content", "embedding", "chat_id", "content_tsv", "langchain_metadata", "search_words"} <= columns
     assert {"rag_chunks_content_tsv_idx", "rag_chunks_chat_id_idx"} <= indexes
 
 

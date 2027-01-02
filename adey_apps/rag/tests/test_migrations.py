@@ -1,6 +1,7 @@
 from importlib import import_module
 
 import pytest
+import sqlalchemy
 from django.apps import apps
 from django.core.files.base import ContentFile
 from django.db import connection, migrations
@@ -8,7 +9,7 @@ from langchain_core.documents import Document
 
 from adey_apps.rag import db as rag_db
 from adey_apps.rag.models import Chat, Resource
-from adey_apps.rag.retrieval import hybrid_search
+from adey_apps.rag.retrieval import hybrid_search, keyword_search
 
 
 def test_existing_passages_stay_searchable_and_can_then_be_hidden(
@@ -85,3 +86,25 @@ def test_existing_bots_move_over(db, user_factory):
     for chat in chats:
         chat.refresh_from_db()
         assert chat.workspace == chat.user.workspaces.get()
+
+
+def test_passages_from_before_and_during_a_deploy_get_their_search_words(pg_vector_db, fake_rag_embeddings):
+    def execute(sql):
+        with rag_db.get_vector_engine().begin() as connection:
+            connection.execute(sqlalchemy.text(sql))
+
+    def add(*ids):  # names no search_words column, like the previous backend
+        rag_db.get_chunk_store().add_documents(
+            [Document(page_content="Żółty ręcznik", metadata={"chat_id": "a", "version": "v1"}) for _ in ids], ids=list(ids)
+        )
+
+    def found():
+        return {c.id for c in keyword_search("a", "zolte reczniki", k=20, versions=["v1"])}
+
+    execute("DROP TRIGGER rag_chunks_search_words ON rag_chunks; ALTER TABLE rag_chunks DROP COLUMN search_words")
+    add("before1", "before2", "before3")
+    rag_db.create_chunk_table(rag_db.get_pg_engine())
+    add("during")
+    assert found() == {"during"}
+    rag_db.fill_search_words(batch=2)
+    assert found() == {"before1", "before2", "before3", "during"}

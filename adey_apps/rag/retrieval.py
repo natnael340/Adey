@@ -3,10 +3,12 @@ from dataclasses import dataclass
 
 import sqlalchemy
 
-from adey_apps.rag.db import CHUNK_TABLE, TSV_LANG, get_chunk_store, get_vector_engine
+from adey_apps.rag.db import CHUNK_TABLE, get_chunk_store, get_vector_engine
 from adey_apps.rag.models import Resource
 
 DENSE_TOP_K = 20
+MIN_SIMILARITY = 0.3
+MAX_FUZZY_WORDS = 50  # comparing every word of a pasted page takes seconds, and it has enough exact words
 
 
 @dataclass(frozen=True)
@@ -16,9 +18,11 @@ class Chunk:
     metadata: dict
 
 
-def keyword_query(question: str) -> str:
-    tokens = [t for t in re.findall(r"[^\W_]+", question.lower()) if len(t) >= 2]
-    return " | ".join(dict.fromkeys(tokens))
+def possible_codes(question: str) -> list[str]:
+    """Letters and digits that stand next to each other, joined: "price of KB 204" may mean the code kb204."""
+    parts = re.findall(r"[a-z]+|[0-9]+", question.lower())
+    joined = ("".join(parts[i:i + size]) for size in range(2, 6) for i in range(len(parts) - size + 1))
+    return list(dict.fromkeys(code for code in joined if not code.isalpha() and not code.isdigit()))
 
 
 def public_versions(chat_id: str) -> list[str]:
@@ -35,28 +39,64 @@ def dense_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[
     return [Chunk(d.id, d.page_content, dict(d.metadata)) for d in docs]
 
 
-def keyword_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[Chunk]:
-    tsquery = keyword_query(query)
-    if not tsquery:
-        return []
-    sql = sqlalchemy.text(
-        f"""
-        SELECT langchain_id, content, langchain_metadata, chat_id
-        FROM {CHUNK_TABLE}
-        WHERE chat_id = :chat_id
-          AND langchain_metadata->>'version' = ANY(:versions)
-          AND content_tsv @@ to_tsquery('{TSV_LANG}', :query)
-        ORDER BY ts_rank_cd(content_tsv, to_tsquery('{TSV_LANG}', :query)) DESC
-        LIMIT :k
-        """
-    )
+def _run(sql: str, **params) -> list[Chunk]:
     with get_vector_engine().connect() as connection:
-        params = {"chat_id": chat_id, "versions": versions, "query": tsquery, "k": k}
-        rows = connection.execute(sql, params).all()
+        rows = connection.execute(sqlalchemy.text(sql), params).all()
     return [Chunk(r[0], r[1], {**(r[2] or {}), "chat_id": r[3]}) for r in rows]
 
 
-def rrf_fuse(*rankings: list[Chunk], k: int = 60) -> list[Chunk]:
+def code_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[Chunk]:
+    """Passages with a code from the question, those with the most of them first."""
+    return _run(
+        f"""
+        SELECT langchain_id, content, langchain_metadata, chat_id FROM {CHUNK_TABLE}
+        WHERE chat_id = :chat_id AND langchain_metadata->>'version' = ANY(:versions) AND search_words && :codes
+        ORDER BY (SELECT count(*) FROM unnest(search_words) word WHERE word = ANY(:codes)) DESC, langchain_id
+        LIMIT :k
+        """,
+        chat_id=chat_id, versions=versions, codes=possible_codes(query), k=k,
+    )
+
+
+def keyword_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[Chunk]:
+    """Passages sharing the rarest words with the question, where a word may also be another form or misspelled."""
+    # shortcut: reads every word of the bot on each search, fine up to some thousand passages, then keep a word table per bot
+    return _run(
+        f"""
+        WITH passages AS MATERIALIZED (
+            SELECT langchain_id, search_words FROM {CHUNK_TABLE}
+            WHERE chat_id = :chat_id AND langchain_metadata->>'version' = ANY(:versions)
+        ), vocabulary AS MATERIALIZED (
+            SELECT DISTINCT word FROM passages, unnest(search_words) word
+        ), asked AS MATERIALIZED (
+            SELECT word, word !~ '[0-9]' AND count(*) OVER () <= {MAX_FUZZY_WORDS} AS fuzzy
+            FROM unnest(rag_search_words(:query)) word
+        ), matches AS MATERIALIZED (
+            SELECT * FROM (
+                SELECT asked.word AS asked, vocabulary.word,
+                    CASE WHEN asked.word = vocabulary.word THEN 1
+                         WHEN vocabulary.word !~ '[0-9]' THEN similarity(asked.word, vocabulary.word)
+                         ELSE 0 END AS closeness
+                FROM asked JOIN vocabulary ON fuzzy OR asked.word = vocabulary.word
+                OFFSET 0  -- compares each pair once instead of again for the filter
+            ) compared WHERE closeness >= {MIN_SIMILARITY}
+        ), found AS (
+            SELECT langchain_id, asked, max(closeness) AS closeness, count(*) OVER (PARTITION BY asked) AS passages
+            FROM passages, unnest(search_words) word JOIN matches USING (word)
+            GROUP BY langchain_id, asked
+        ), scores AS (
+            SELECT langchain_id, sum(closeness * ln(1 + (SELECT count(*) FROM passages)::float / passages)) AS score
+            FROM found GROUP BY langchain_id ORDER BY score DESC, langchain_id LIMIT :k
+        )
+        SELECT langchain_id, content, langchain_metadata, chat_id
+        FROM scores JOIN {CHUNK_TABLE} USING (langchain_id) ORDER BY score DESC, langchain_id
+        """,
+        chat_id=chat_id, versions=versions, query=query, k=k,
+    )
+
+
+# k is small because each list has only 20 passages: with the usual 60, far down both lists beats first in one
+def rrf_fuse(*rankings: list[Chunk], k: int = 5) -> list[Chunk]:
     scores: dict[str, float] = {}
     first_seen: dict[str, Chunk] = {}
     for ranking in rankings:
@@ -70,4 +110,8 @@ def hybrid_search(chat_id: str, query: str, k: int = DENSE_TOP_K) -> list[Chunk]
     versions = public_versions(chat_id)
     if not versions:
         return []
-    return rrf_fuse(dense_search(chat_id, query, k, versions), keyword_search(chat_id, query, k, versions))[:k]
+    words = keyword_search(chat_id, query, k, versions)
+    rankings = [dense_search(chat_id, query, k, versions), words, code_search(chat_id, query, k, versions)]
+    if re.search("[\u1200-\u135a]", query):
+        rankings.append(words)  # words count twice in Amharic, where the embedding model is right half as often
+    return rrf_fuse(*rankings)[:k]

@@ -4,18 +4,18 @@ from langchain_core.documents import Document
 
 from adey_apps.rag import db as rag_db
 from adey_apps.rag.ingest import index_chat
-from adey_apps.rag.retrieval import Chunk, dense_search, hybrid_search, keyword_query, keyword_search, rrf_fuse
+from adey_apps.rag.retrieval import Chunk, code_search, dense_search, hybrid_search, keyword_search, possible_codes, public_versions, rrf_fuse
 
 
 @pytest.mark.parametrize("question, expected", [
-    ("What's the price of PA-4471?", "what | the | price | of | pa | 4471"),
-    ("C++ & 'price'?! :*", "price"),
-    ("???", ""),
-    ("🙂🙂", ""),
-    ("ዋጋው ስንት ነው", "ዋጋው | ስንት | ነው"),
+    ("of KB 204?", ["kb204", "ofkb204"]),
+    ("mug-11 wht", ["mug11", "11wht", "mug11wht"]),
+    ("how much is it", []),
+    ("12 50", []),
+    ("🙂🙂 ???", []),
 ])
-def test_keyword_query_tokenizes_safely(question, expected):
-    assert keyword_query(question) == expected
+def test_possible_codes_joins_neighbouring_letters_and_digits(question, expected):
+    assert possible_codes(question) == expected
 
 
 def test_rrf_fuse_rewards_chunks_found_by_both():
@@ -107,3 +107,77 @@ def test_dense_search_does_not_touch_store_search_config(pg_vector_db, fake_rag_
     config = rag_db.get_chunk_store()._PGVectorStore__vs.hybrid_search_config
     assert config.fts_query == ""
     assert len(dense_search("a", "mugs", k=1, versions=["v1"])) == 1
+
+
+def best(question, *texts, chat_id="a"):
+    add_chunks(chat_id, texts)
+    return [c.text for c in keyword_search(chat_id, question, k=20, versions=["v1"])]
+
+
+@pytest.mark.parametrize("question, passage, others", [
+    # another form of the word
+    ("returning a parcel", "You can return it in 14 days.", ["We ship on Monday.", "Mugs are ceramic."]),
+    ("do kiedy mogę oddać bluzę", "Bluzy szyjemy z bawełny.", ["Wysyłamy w poniedziałek.", "Kubki są z porcelany."]),
+    ("እስከ መቼ ትመልሳላችሁ", "ዕቃ መመለስ ይቻላል።", ["ሰኞ እንልካለን።", "ኩባያው ሸክላ ነው።"]),
+    ("ለጀርመን", "ወደ ጀርመን 39 ዝሎቲ", ["ሰኞ እንልካለን።", "ኩባያው ሸክላ ነው።"]),
+    # another spelling
+    ("grey cups", "A gray cup.", ["We ship on Monday.", "Spoons are wooden."]),
+    ("zolty recznik", "Żółty ręcznik.", ["Wysyłamy w poniedziałek.", "Kubki są z porcelany."]),
+    ("የጸሀይ", "የፀሐይ ፋኖስ", ["ሰኞ እንልካለን።", "ኩባያው ሸክላ ነው።"]),
+    ("menu del cafe", "Café en grano", ["Enviamos el lunes.", "Tazas."]),
+    ("قهوة", "قَهْوَة عربية", ["كوب", "ملعقة"]),
+    # a typo
+    ("blnaket", "A wool blanket.", ["We ship on Monday.", "Mugs are ceramic."]),
+    ("poduzska", "Poduszka z pianki.", ["Wysyłamy w poniedziałek.", "Kubki są z porcelany."]),
+    ("ዋስተና", "የዕቃ ዋስትና", ["ሰኞ እንልካለን።", "ኩባያው ሸክላ ነው።"]),
+])
+def test_keyword_search_matches_forms_spellings_and_typos(pg_vector_db, fake_rag_embeddings, question, passage, others):
+    assert best(question, *others, passage)[0] == passage
+
+
+@pytest.mark.parametrize("question", [
+    "PA-4471", "price of pa4471", "PA 4471 please", "PA\u20114471", "ile kosztuje Pa_4471?", "የPA-4471ን ዋጋ",
+])
+def test_a_code_finds_its_passage_first_and_not_its_neighbour(indexed, question):
+    chat, _ = indexed(
+        "Code PA-4472 costs 10.", "Code PA-4471 costs 20.", "Code PA-4417 costs 30.", "Code PB-4471 costs 40.",
+        "We sell 4471 kinds of cups.", "What is the price, please?",
+    )
+    versions = public_versions(str(chat.identifier))
+    assert [c.text.split("\n\n")[1] for c in code_search(str(chat.identifier), question, 20, versions)] == ["Code PA-4471 costs 20."]
+    assert "PA-4471" in hybrid_search(str(chat.identifier), question)[0].text
+
+
+def test_a_word_with_digits_never_matches_approximately(pg_vector_db, fake_rag_embeddings):
+    assert best("44712", "Item 44713", "Item 4471") == []
+
+
+def test_an_exact_name_beats_a_similar_one(pg_vector_db, fake_rag_embeddings):
+    # Aurora is in many passages and Aurorka in one, so Aurorka is the rarer word
+    texts = ["Aurorka lamp", *(f"Aurora pot {n}" for n in range(8)), *(f"Other thing {n}" for n in range(20))]
+    assert best("aurora", *texts)[-1] == "Aurorka lamp"
+
+
+@pytest.mark.parametrize("question", ["", "???", "🙂🙂", "'); DROP TABLE rag_chunks; -- & | ! %s :x"])
+def test_odd_questions_are_harmless(pg_vector_db, fake_rag_embeddings, question):
+    assert best(question, "We print mugs.") == []
+
+
+def test_a_pasted_page_still_finds_exact_words(pg_vector_db, fake_rag_embeddings):
+    page = " ".join(f"word{'abcdefghij'[n % 10]}{'klmnopqrst'[n // 10]}" for n in range(100))
+    assert best(f"{page} blanket", "We print mugs.", "A wool blanket.") == ["A wool blanket."]
+
+
+def test_first_in_one_list_beats_far_down_in_both():
+    lists = [[Chunk(id=i, text=i, metadata={}) for i in ids] for ids in ("abcdefghijx", "klmnopqrstx")]
+    assert {c.id for c in rrf_fuse(*lists)[:2]} == {"a", "k"}
+
+
+def test_words_count_more_than_meaning_in_amharic(db, chat, resource_factory, mocker):
+    resource_factory(chat=chat)
+    lists = {name: [Chunk(id=name, text=name, metadata={})] for name in ("dense_search", "keyword_search")}
+    for name, chunks in lists.items():
+        mocker.patch(f"adey_apps.rag.retrieval.{name}", return_value=chunks)
+    mocker.patch("adey_apps.rag.retrieval.code_search", return_value=[])
+    assert [c.id for c in hybrid_search(str(chat.identifier), "ዋጋ")] == ["keyword_search", "dense_search"]
+    assert [c.id for c in hybrid_search(str(chat.identifier), "price")] == ["dense_search", "keyword_search"]

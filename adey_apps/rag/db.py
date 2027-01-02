@@ -20,6 +20,53 @@ CHUNK_TABLE = "rag_chunks"
 TSV_LANG = "pg_catalog.simple"
 
 
+def _amharic_letters() -> tuple[str, str]:
+    """Letters to replace, and their replacements, so forms and spellings of a word look the same."""
+    # Each row of eight code points is one consonant with its vowels, and word forms change the vowels.
+    letters = {chr(c): chr(c & ~7) for c in range(0x1200, 0x135B)}
+    # Consonants that sound the same, and the "w" rows (ቋ, ኳ, ጓ), which have their own code points.
+    same = dict(zip("ሐኀኸሠዐፀቈቘኈኰዀጐ", "ሀሀሀሰአጸቀቐሀከሀገ"))
+    letters = {c: same.get(base, base) for c, base in letters.items()}
+    letters = {c: base for c, base in letters.items() if c != base}
+    return "".join(letters), "".join(letters.values())
+
+
+# A passage's words in a form that spelling variants share. Codes are kept whole ("kb204") and in parts ("kb", "204"),
+# so KB-204, kb204 and "KB 204" all meet. The trigger also fills rows that an older backend adds.
+# Changing the function does not change stored words: set search_words to NULL in a migration to fill them again.
+SEARCH_WORDS_SQL = r"""
+CREATE OR REPLACE FUNCTION rag_search_words(content text) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT coalesce(array_agg(DISTINCT word COLLATE "C"), '{}') FROM (
+        SELECT translate(
+            -- accents and Arabic vowel marks
+            regexp_replace(normalize(lower(content), NFKD), '[\u0300-\u036f\u064b-\u065f\u0670]', '', 'g'),
+            'łßøđىة', 'lsodيه'
+        ) AS bare
+    ) accents, LATERAL (
+        SELECT CASE WHEN bare ~ '[\u1200-\u135a]' THEN translate(bare, '%s', '%s') ELSE bare END AS plain
+    ) letters, LATERAL (
+        SELECT (regexp_matches(plain, '[a-z]+|[0-9]+|(?:(?![a-z])[[:alpha:]])+', 'g'))[1] AS word
+        UNION ALL
+        SELECT regexp_replace(code, '[^a-z0-9]', '', 'g')
+        FROM (SELECT (regexp_matches(plain, '[a-z0-9]+(?:[-_.\u2010-\u2015][a-z0-9]+)*', 'g'))[1] AS code) codes
+        WHERE code ~ '[a-z]' AND code ~ '[0-9]'
+        UNION ALL
+        -- Amharic words also without the usual beginnings and endings: መመለስ and ትመልሳላችሁ share one
+        SELECT (regexp_match(amharic[1],
+            '^(?:የ|በ|ለ|ከ|ወ|ሰለ|እነደ)?(?:መ|ተ|የ|አ|እ|ነ)?([\u1200-\u135a]{2,}?)(?:ለቸሀ|ቸሀ|ወቸ|ቸ|ለሀ|ሀ)?(?:ነ|ወ|መ|የ)?$'))[1]
+        FROM regexp_matches(plain, '[\u1200-\u135a]{3,}', 'g') amharic
+    ) words
+    WHERE word IS NOT NULL
+$$;
+CREATE OR REPLACE FUNCTION rag_fill_search_words() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.search_words := public.rag_search_words(NEW.content);
+    RETURN NEW;
+END
+$$
+""" % _amharic_letters()
+
+
 def _sqlalchemy_url(url: str) -> str:
     # SQLAlchemy 2 only accepts the "postgresql" scheme.
     if url.startswith("postgres://"):
@@ -94,6 +141,30 @@ def create_chunk_table(engine: PGEngine) -> None:
         connection.execute(sqlalchemy.text(
             f"CREATE INDEX IF NOT EXISTS {CHUNK_TABLE}_chat_id_idx ON {CHUNK_TABLE} (chat_id)"
         ))
+        # adding the trigger blocks the table for a moment: give up rather than queue searches behind a long transaction
+        connection.execute(sqlalchemy.text("SET LOCAL lock_timeout = '5s'"))
+        connection.execute(sqlalchemy.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+        connection.exec_driver_sql(SEARCH_WORDS_SQL)
+        connection.execute(sqlalchemy.text(f"ALTER TABLE {CHUNK_TABLE} ADD COLUMN IF NOT EXISTS search_words text[]"))
+        connection.execute(sqlalchemy.text(
+            f"CREATE OR REPLACE TRIGGER {CHUNK_TABLE}_search_words BEFORE INSERT OR UPDATE OF content ON {CHUNK_TABLE}"
+            " FOR EACH ROW EXECUTE FUNCTION rag_fill_search_words()"
+        ))
+
+
+def fill_search_words(batch: int = 500) -> None:
+    """Fill rows from before the column existed, a batch at a time so searches and uploads keep working."""
+    sql = sqlalchemy.text(f"""
+        UPDATE {CHUNK_TABLE} SET search_words = rag_search_words(content)
+        WHERE langchain_id IN (
+            -- a locked row is being rewritten by an upload, and the trigger fills it
+            SELECT langchain_id FROM {CHUNK_TABLE} WHERE search_words IS NULL LIMIT :batch FOR UPDATE SKIP LOCKED
+        )
+    """)
+    while True:
+        with get_vector_engine().begin() as connection:
+            if not connection.execute(sql, {"batch": batch}).rowcount:
+                return
 
 
 @lru_cache(maxsize=1)
