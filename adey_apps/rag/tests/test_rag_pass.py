@@ -92,7 +92,7 @@ def test_run_sends_question_passages_and_company_to_model(db, chat, mocker):
 
 def test_answer_step_uses_its_own_model(db, chat, settings, mocker):
     settings.RAG_CHAT_MODEL, settings.RAG_ANSWER_MODEL = "cheap-model", "strong-model"
-    mocker.patch("adey_apps.rag.rag_pass.ChatOpenAI", side_effect=lambda model, temperature: model)
+    mocker.patch("adey_apps.rag.rag_pass.ChatOpenAI", side_effect=lambda model, **_: model)
     rag = RagPass(chat)
     assert (rag.fast_llm, rag.answer_llm) == ("cheap-model", "strong-model")
 
@@ -111,6 +111,7 @@ def test_searches_in_both_languages_and_answers_in_the_customers(db, chat, mocke
     assert search.call_args.kwargs == {"translated": "delivery time"}
     assert "in English" in llm.calls[0][0].content
     assert "Reply in Polish" in llm.calls[2][0].content
+    assert "ile trwa dostawa?" in llm.calls[2][-1].content and "delivery time" in llm.calls[2][-1].content
 
 
 def test_default_language_searches_once(db, chat, mocker):
