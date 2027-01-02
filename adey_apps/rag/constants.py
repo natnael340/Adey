@@ -51,6 +51,25 @@ WIDGET_PREFERENCE_SCHEMA = {
     "required": ["chatBox", "widget"],
 }
 
+# English names, for prompts. Keys match Chat.WidgetLanguageChoices.
+LANGUAGE_NAMES = {
+    "en": "English",
+    "pl": "Polish",
+    "am": "Amharic",
+    "ar": "Arabic",
+    "es": "Spanish",
+    "fr": "French",
+}
+
+LANGUAGE_INSTRUCTIONS = (
+    "Pick the language the customer's latest message is written in. Judge only that message: "
+    "earlier messages and the assistant's replies may be in another language."
+)
+LANGUAGE_CRITERIA = "Written in {language}, even with typos, without accents, or in Latin letters."
+LANGUAGE_UNCLEAR_CRITERIA = (
+    "Another language, or too little text to tell: a name, number, code, link, emoji, or a word like 'ok'."
+)
+
 RAG_REFUSAL = (
     "I'm sorry, I don't have information about that. I can help with questions "
     "about {company_name}. What would you like to know?"

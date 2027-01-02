@@ -12,6 +12,10 @@ from adey_apps.rag.constants import (
     CONVERSATION_ROUTE_CRITERIA,
     HUMAN_REQUEST_CRITERIA,
     KNOWLEDGE_ROUTE_CRITERIA,
+    LANGUAGE_CRITERIA,
+    LANGUAGE_INSTRUCTIONS,
+    LANGUAGE_NAMES,
+    LANGUAGE_UNCLEAR_CRITERIA,
     ROUTER_INSTRUCTIONS,
 )
 from adey_apps.rag.conversation_pass import ConversationPass
@@ -36,6 +40,7 @@ JEV_TIMEOUT_SECONDS = 2.0
 class Route:
     name: Literal["knowledge", "tools", "conversation", "human_request", "angry", "contact_details"]
     reason: str
+    language: str = ""  # blank when unclear
 
 
 def route(
@@ -57,18 +62,30 @@ def route(
         criteria[CONTACT_DETAILS] = CONTACT_DETAILS_CRITERIA
     if not recently_alerted(request):
         criteria[ANGRY] = ANGRY_CRITERIA
+    questions = {"route": Choice(instructions=ROUTER_INSTRUCTIONS, criteria=criteria)}
+    if len(chat.languages) > 1:
+        languages = {code: LANGUAGE_CRITERIA.format(language=LANGUAGE_NAMES[code]) for code in chat.languages}
+        questions["language"] = Choice(
+            instructions=LANGUAGE_INSTRUCTIONS, criteria={**languages, "unclear": LANGUAGE_UNCLEAR_CRITERIA}
+        )
     turns = [f"{'Customer' if isinstance(m, HumanMessage) else 'Assistant'}: {m.content}" for m in history]
     state = "\n".join([*turns, f"Customer: {question}"])
     try:
         # Retries are off so a slow Jev falls back to RAG within the timeout instead of stalling the reply.
         client = TypeSafeClient(model=settings.JEV_MODEL, timeout=JEV_TIMEOUT_SECONDS, retry=RetryPolicy(max_retries=0))
-        response = client.system_one(
-            state=state, questions={"route": Choice(instructions=ROUTER_INSTRUCTIONS, criteria=criteria)}
-        )
+        response = client.system_one(state=state, questions=questions)
         answer = response.answers["route"]
+        spoken = response.answers["language"] if "language" in questions else None
     except Exception:
         logger.exception("router jev call failed chat=%s", chat.pk)
         return Route(KNOWLEDGE, "router_error")
+    language = ""
+    if spoken and spoken.choice in chat.languages and spoken.confidence >= settings.ROUTER_MIN_CONFIDENCE:
+        language = spoken.choice
+    return replace(_choose(answer), language=language)
+
+
+def _choose(answer) -> Route:
     if answer.choice == KNOWLEDGE:
         return Route(KNOWLEDGE, f"chosen:{KNOWLEDGE}")
     if answer.choice in (HUMAN_REQUEST, CONTACT_DETAILS):  # missing one is worse than a false alarm

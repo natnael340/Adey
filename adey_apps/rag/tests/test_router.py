@@ -6,8 +6,8 @@ import pytest
 from django.utils.timezone import now
 from langchain_core.messages import AIMessage, HumanMessage
 
-from adey_apps.rag.constants import RAG_REFUSAL
-from adey_apps.rag.models import PersonRequest
+from adey_apps.rag.constants import LANGUAGE_NAMES, RAG_REFUSAL
+from adey_apps.rag.models import Chat, PersonRequest
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import open_request
 from adey_apps.rag.router import Route, RouterPass, route
@@ -20,10 +20,11 @@ pytestmark = pytest.mark.django_db
 def jev(mocker):
     client_cls = mocker.patch("adey_apps.rag.router.TypeSafeClient")
 
-    def answer(choice, confidence=0.9):
-        client_cls.return_value.system_one.return_value = SimpleNamespace(
-            answers={"route": SimpleNamespace(choice=choice, confidence=confidence)}
-        )
+    def answer(choice, confidence=0.9, language=None, language_confidence=0.9):
+        answers = {"route": SimpleNamespace(choice=choice, confidence=confidence)}
+        if language:
+            answers["language"] = SimpleNamespace(choice=language, confidence=language_confidence)
+        client_cls.return_value.system_one.return_value = SimpleNamespace(answers=answers)
         return client_cls
 
     return answer
@@ -219,3 +220,35 @@ def test_rag_answer_is_not_reworded(chat, mocker):
     conversation = mocker.patch("adey_apps.rag.router.ConversationPass")
     assert RouterPass(chat).run("shipping?", "s", []) == PassResult("3 days.", sources, route="knowledge")
     conversation.assert_not_called()
+
+
+def test_language_names_cover_every_choice():
+    assert set(LANGUAGE_NAMES) == set(Chat.WidgetLanguageChoices.values)
+
+
+def test_language_is_not_asked_when_only_one_is_allowed(chat, jev):
+    client_cls = jev("knowledge")
+    assert route(chat, "ile to kosztuje?", [], []).language == ""
+    assert set(client_cls.return_value.system_one.call_args.kwargs["questions"]) == {"route"}
+
+
+@pytest.mark.parametrize("choice, confidence, expected", [
+    ("pl", 0.9, "pl"), ("pl", 0.4, ""), ("unclear", 0.9, ""),
+])
+def test_language_comes_from_the_same_call(chat_factory, jev, choice, confidence, expected):
+    chat = chat_factory(reply_languages=["pl"])
+    client_cls = jev("knowledge", language=choice, language_confidence=confidence)
+    assert route(chat, "ile to kosztuje?", [], []) == Route("knowledge", "chosen:knowledge", expected)
+    client_cls.return_value.system_one.assert_called_once()
+    question = client_cls.return_value.system_one.call_args.kwargs["questions"]["language"]
+    assert set(question.criteria) == {"en", "pl", "unclear"}
+
+
+def test_language_survives_an_unsure_route(chat_factory, jev):
+    jev("angry", 0.3, language="pl")
+    assert route(chat_factory(reply_languages=["pl"]), "hmm", [], []).language == "pl"
+
+
+def test_jev_error_leaves_the_language_unclear(chat_factory, jev):
+    jev("knowledge").return_value.system_one.side_effect = RuntimeError("boom")
+    assert route(chat_factory(reply_languages=["pl"]), "ile?", [], []) == Route("knowledge", "router_error")
