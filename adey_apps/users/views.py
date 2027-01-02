@@ -9,11 +9,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from dj_rest_auth.registration.views import SocialLoginView
-from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
 from allauth.socialaccount.providers.oauth2.client import OAuth2Client
 from django_filters import rest_framework as filters
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from adey_apps.users.google import VerifiedGoogleAdapter
 from adey_apps.users.models import User, Plan, TokenGenerationLog
 from adey_apps.users.serializers import AdTokenObtainPairSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer
 from adey_apps.users.utils import AESCipher, send_email_verification_email, send_password_reset_email
@@ -158,7 +158,7 @@ class PasswordResetConfirmView(GenericAPIView):
         
 
 class GoogleLogin(SocialLoginView): 
-    adapter_class = GoogleOAuth2Adapter
+    adapter_class = VerifiedGoogleAdapter
     callback_url = f"{'https' if settings.TLS_ENABLED else 'http'}://{settings.FRONTEND_DOMAIN}"
     client_class = OAuth2Client
 
