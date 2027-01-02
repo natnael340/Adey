@@ -82,6 +82,7 @@ class Chat(BaseModel):
 
     class WidgetLanguageChoices(models.TextChoices):
         ENGLISH = "en", "English"
+        POLISH = "pl", "Polski"
         AMHARIC = "am", "አማርኛ"
         ARABIC = "ar", "العربية"
         SPANISH = "es", "Español"
@@ -111,6 +112,11 @@ class Chat(BaseModel):
     )
     widget_language = models.CharField(max_length=5, choices=WidgetLanguageChoices.choices, default=WidgetLanguageChoices.ENGLISH)
     widget_position = models.CharField(max_length=5, choices=WidgetPositionChoices.choices, default=WidgetPositionChoices.RIGHT)
+    reply_languages = ArrayField(
+        models.CharField(max_length=5, choices=WidgetLanguageChoices.choices), blank=True, default=list
+    )
+    # by language code; intro_text is the greeting in widget_language
+    greetings = models.JSONField(blank=True, default=dict)
 
     class Meta:
         constraints = [
@@ -127,6 +133,15 @@ class Chat(BaseModel):
     def __str__(self) -> str:
         return self.slug
 
+    @property
+    def languages(self) -> list[str]:
+        return list(dict.fromkeys([self.widget_language, *self.reply_languages]))
+
+    def session_language(self, session_id: str) -> str:
+        """The last language that was clear in this conversation, or the default."""
+        known = self.message_set.filter(session_id=session_id, language__in=self.languages)
+        return known.order_by("-id").values_list("language", flat=True).first() or self.widget_language
+
 
 class Message(BaseModel):
     ANONYMOUS = "Anonymous"
@@ -140,6 +155,8 @@ class Message(BaseModel):
     client_id = models.CharField(max_length=64, null=True, blank=True)
     sources = models.JSONField(default=list, blank=True)
     delivery = models.CharField(max_length=12, default="", blank=True)
+    # what the customer wrote in, blank when unclear; on the greeting, the widget's language
+    language = models.CharField(max_length=5, default="", blank=True)
 
     class Meta:
         constraints = [

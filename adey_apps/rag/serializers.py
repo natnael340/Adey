@@ -77,6 +77,7 @@ class ChatSerializer(serializers.ModelSerializer):
 class ChatCreateSerializer(serializers.ModelSerializer):
     assistant_picture_data = serializers.CharField(write_only=True, required=False, allow_blank=True)
     assistant_characters = ManyToManyListField(child=serializers.CharField(), bf_name="name")
+    greetings = serializers.DictField(child=serializers.CharField(allow_blank=True), required=False)
 
     class Meta:
         model = Chat
@@ -94,7 +95,15 @@ class ChatCreateSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
+
+    def validate_greetings(self, value: dict):
+        unknown = value.keys() - set(Chat.WidgetLanguageChoices.values)
+        if unknown:
+            raise serializers.ValidationError(f"Unknown language: {', '.join(sorted(unknown))}.")
+        return value
 
     def validate_assistant_picture_data(self, value: str):
         if value and value.startswith("data:image/"):
@@ -369,6 +378,8 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
         read_only_fields = (
             'identifier', 
@@ -387,6 +398,8 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
 
     def get_assistant_picture_url(self, instance):
