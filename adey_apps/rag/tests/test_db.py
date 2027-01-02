@@ -121,6 +121,23 @@ def test_a_passage_locked_by_an_upload_that_fails_is_still_filled(pg_vector_db, 
     assert execute("SELECT search_words FROM rag_chunks").scalar() == ["blanket"]
 
 
+def test_filling_gives_up_when_a_row_stays_locked(pg_vector_db, fake_rag_embeddings, monkeypatch):
+    monkeypatch.setattr(rag_db, "LOCK_TIMEOUT", "200ms")
+    rag_db.get_chunk_store().add_documents([Document(page_content="blanket", metadata={"chat_id": "a"})], ids=["a:1"])
+    execute("UPDATE rag_chunks SET search_words = NULL")
+    with rag_db.get_vector_engine().connect() as stuck:
+        stuck.execute(sqlalchemy.text("UPDATE rag_chunks SET content = 'changed'"))
+        release = threading.Timer(3, stuck.rollback)
+        release.start()
+        try:
+            with pytest.raises(sqlalchemy.exc.OperationalError, match="lock timeout"):
+                rag_db.fill_search_words()
+        finally:
+            release.cancel()
+    rag_db.fill_search_words()
+    assert execute("SELECT search_words FROM rag_chunks").scalar() == ["blanket"]
+
+
 @pytest.mark.parametrize("word, stem", [
     ("መመለስ", "መለሰ"), ("ትመልሳላችሁ", "መለሰ"), ("እንደጀርመን", "ጀረመ"), ("ለጀርመን", "ጀረመ"), ("ስለጀርመን", "ጀረመ"),
 ])

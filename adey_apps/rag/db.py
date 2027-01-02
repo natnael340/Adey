@@ -158,6 +158,7 @@ def fill_search_words(batch: int = 500) -> None:
     """Fill rows from before the column existed, a batch at a time so searches and uploads keep working."""
     def fill(limit: int, locked: str = "") -> int:
         with get_vector_engine().begin() as connection:
+            connection.execute(sqlalchemy.text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
             return connection.execute(sqlalchemy.text(f"""
                 UPDATE {CHUNK_TABLE} SET search_words = rag_search_words(content) WHERE langchain_id IN (
                     SELECT langchain_id FROM {CHUNK_TABLE} WHERE search_words IS NULL LIMIT :limit FOR UPDATE {locked}

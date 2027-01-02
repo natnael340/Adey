@@ -1,5 +1,7 @@
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from openai import LengthFinishReasonError
+from openai.types.chat import ChatCompletion
 
 from adey_apps.rag.constants import RAG_REFUSAL
 from adey_apps.rag.passes import PassResult
@@ -118,3 +120,25 @@ def test_default_language_searches_once(db, chat, mocker):
     search = mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=[])
     RagPass(chat, llm=ScriptedLLM()).run("how long is shipping?", "s", [])
     search.assert_called_once()
+
+
+def test_an_answer_that_never_ends_is_refused_in_the_customers_language(db, chat, mocker):
+    mocker.patch("adey_apps.rag.rag_pass.hybrid_search", return_value=CHUNKS)
+    rag = RagPass(chat, llm=ScriptedLLM("delivery time", PassageSelection(ids=["P1"])), language="pl")
+    endless = ChatCompletion(id="1", choices=[], created=0, model="m", object="chat.completion")
+    mocker.patch.object(rag, "generate", side_effect=LengthFinishReasonError(completion=endless))
+    result = rag.run("ile trwa dostawa?", "s", [])
+    assert result == PassResult(RAG_REFUSAL["pl"].format(company_name=chat.business_name), refused=True)
+
+
+@pytest.mark.parametrize("language, model", [("en", "cheap-model"), ("pl", "strong-model")])
+def test_the_strong_model_rewrites_questions_in_another_language(db, chat, settings, mocker, language, model):
+    settings.RAG_CHAT_MODEL, settings.RAG_ANSWER_MODEL = "cheap-model", "strong-model"
+    mocker.patch("adey_apps.rag.rag_pass.ChatOpenAI", side_effect=lambda model, **_: ScriptedLLM(f"by {model}"))
+    history = [HumanMessage("hi"), AIMessage("Hello!")]
+    assert RagPass(chat, language=language).condense("ile?", history) == f"by {model}"
+
+
+def test_answers_are_capped(db, chat, settings):
+    settings.RAG_ANSWER_MODEL = "gpt-4o"
+    assert RagPass(chat).answer_llm.max_tokens == 1500

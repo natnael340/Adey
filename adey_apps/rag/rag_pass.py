@@ -4,6 +4,7 @@ from django.conf import settings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from openai import LengthFinishReasonError
 from pydantic import BaseModel, Field
 
 from adey_apps.rag.constants import (
@@ -114,7 +115,10 @@ class RagPass:
         if not picked:
             return finish("refused: nothing selected")
 
-        result = self.generate(question, query, history, picked)
+        try:
+            result = self.generate(question, query, history, picked)
+        except LengthFinishReasonError:
+            return finish("refused: answer too long")
         if not (result.answerable and result.answer.strip()):
             return finish("refused: not answerable")
         labels = label_passages(picked)
