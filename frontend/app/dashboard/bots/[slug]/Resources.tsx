@@ -13,6 +13,21 @@ import { cn } from "@/lib/utils";
 
 const PREVIOUS_ANSWERS = "The previous version keeps answering.";
 
+const stateText = ({ build_status, build_progress, build_error }: ResourceType) => {
+  switch (build_status) {
+    case "waiting":
+      return build_error || "Waiting to start";
+    case "building":
+      return build_progress ? "Adding to your bot" : "Reading the file";
+    case "review":
+      return "Looks internal. Choose who can see it.";
+    case "live":
+      return "Live";
+    case "failed":
+      return build_error;
+  }
+};
+
 const BuildState = ({
   resource,
   onRetry,
@@ -27,13 +42,7 @@ const BuildState = ({
       return (
         <div className="mt-2 space-y-1.5 text-xs text-slate-600">
           <div className="flex justify-between gap-3">
-            <span role="status">
-              {build_status === "waiting"
-                ? "Waiting to start"
-                : build_progress === 0
-                  ? "Reading the file"
-                  : "Adding to your bot"}
-            </span>
+            <span>{stateText(resource)}</span>
             {build_progress > 0 && <span>{build_progress}%</span>}
           </div>
           <ProgressBar label={`Progress of ${name}`} percent={build_progress} />
@@ -43,7 +52,6 @@ const BuildState = ({
     case "live":
       return (
         <p
-          role="status"
           className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -53,11 +61,10 @@ const BuildState = ({
     case "failed":
       return (
         <div
-          role="alert"
           className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700"
         >
           <span className="min-w-0 flex-1 basis-48">
-            {resource.build_error} {previous_live && PREVIOUS_ANSWERS}
+            {stateText(resource)} {previous_live && PREVIOUS_ANSWERS}
           </span>
           <Button variant="outline" size="sm" onClick={onRetry}>
             Try again
@@ -70,7 +77,7 @@ const BuildState = ({
 };
 
 function Resources() {
-  let { api, identifier, resources, refreshResources } = useContext(Context);
+  let { api, identifier, resources, refreshResources, pollStatus } = useContext(Context);
 
   const [resourceForm, setResourceForm] = useState<ResourceFormType>({
     name: "",
@@ -201,7 +208,7 @@ function Resources() {
 
       {/* Header */}
       <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
           <FileText className="h-5 w-5" />
         </div>
         <div>
@@ -214,6 +221,13 @@ function Resources() {
 
       <div className="p-6 space-y-2">
         {error && !resourceFormModal && <p role="alert" className="text-red-700">{error}</p>}
+        {pollStatus !== "ok" && (
+          <p role="alert" className="text-sm text-amber-700">
+            {pollStatus === "loggedOut"
+              ? "Progress updates stopped. Refresh the page to see them."
+              : "Connection lost. Reconnecting…"}
+          </p>
+        )}
         {resources.length === 0 ? (
           <p className="text-sm text-slate-400 py-2">
             No resources yet. Add a document to give your bot information about your business.
@@ -224,7 +238,16 @@ function Resources() {
               key={resource.slug}
               className="p-3 bg-slate-50 rounded-lg"
             >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* always here, because a screen reader announces changes, not new elements */}
+            <span role="status" className="sr-only">
+              {resource.name}:{" "}
+              {resource.slug in replacing
+                ? "Uploading the new file"
+                : resource.is_internal
+                  ? "Internal"
+                  : stateText(resource)}
+            </span>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <a
                 href={resource.document}
                 target="_blank"
@@ -239,7 +262,7 @@ function Resources() {
                   <Badge variant="secondary">Internal</Badge>
                 )}
               </a>
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1 sm:shrink-0">
                 {resource.is_internal && (
                   <Button
                     variant="outline"
@@ -289,7 +312,7 @@ function Resources() {
             </div>
             {resource.slug in replacing ? (
               <div className="mt-2 space-y-1.5 text-xs text-slate-600">
-                <span role="status">Uploading the new file</span>
+                <span>Uploading the new file</span>
                 <ProgressBar
                   label={`Upload of ${resource.name}`}
                   percent={replacing[resource.slug]}
@@ -307,7 +330,6 @@ function Resources() {
               resource.internal_hint &&
               ["review", "live", undefined].includes(resource.build_status) && (
                 <div
-                  role="alert"
                   className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800"
                 >
                   <span className="min-w-0 flex-1 basis-48">

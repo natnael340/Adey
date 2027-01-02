@@ -1,6 +1,8 @@
 "use client";
 
 import Api from "@/app/components/Api";
+import { freshToken } from "@/app/dashboard/messages/useAgentSocket";
+import { isAxiosError } from "axios";
 import { ChatDetailType, PreferenceType, ResourceType } from "@/app/types/types";
 import React, {
   createContext,
@@ -12,6 +14,8 @@ import React, {
 } from "react";
 
 const POLL_MS = 2000;
+
+type PollStatus = "ok" | "reconnecting" | "loggedOut";
 
 export const Context = createContext<{
   botChanged: boolean;
@@ -28,6 +32,7 @@ export const Context = createContext<{
   setPreference: (value: PreferenceType | null) => void;
   resources: ResourceType[];
   refreshResources: () => Promise<void>;
+  pollStatus: PollStatus;
 }>({
   botChanged: false,
   setBotChanged: (value) => {},
@@ -43,6 +48,7 @@ export const Context = createContext<{
   setPreference: (value) => {},
   resources: [],
   refreshResources: async () => {},
+  pollStatus: "ok",
 });
 
 type ParamType = {
@@ -53,7 +59,7 @@ type ParamType = {
 };
 const ChatDetailContext = ({
   children,
-  token,
+  token: _token,
   identifier,
   bot: _bot,
 }: ParamType) => {
@@ -66,6 +72,8 @@ const ChatDetailContext = ({
   );
   // apart from bot, because every new bot object resets the edit form
   const [resources, setResources] = useState<ResourceType[]>(_bot.resources);
+  const [token, setToken] = useState(_token);
+  const [pollStatus, setPollStatus] = useState<PollStatus>("ok");
   const api = useMemo(() => new Api(token), [token]);
 
   const lastRefresh = useRef(0);
@@ -74,6 +82,7 @@ const ChatDetailContext = ({
     const data = await api.get_chatbot(identifier);
     // a slow older answer must not replace a newer one
     if (refresh === lastRefresh.current) setResources(data.resources);
+    setPollStatus("ok");
   }, [api, identifier]);
 
   const isBuilding = resources.some(
@@ -86,7 +95,18 @@ const ChatDetailContext = ({
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     const poll = async () => {
-      await refreshResources().catch(() => {});
+      try {
+        await refreshResources();
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 401) {
+          // a new token makes a new api, which starts this effect again
+          const fresh = await freshToken();
+          if (fresh && fresh !== token) setToken(fresh);
+          else setPollStatus("loggedOut");
+          return;
+        }
+        setPollStatus("reconnecting");
+      }
       if (!stopped) timer = setTimeout(poll, POLL_MS);
     };
     timer = setTimeout(poll, POLL_MS);
@@ -94,7 +114,7 @@ const ChatDetailContext = ({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [isBuilding, refreshResources]);
+  }, [isBuilding, refreshResources, token]);
 
   const toggleFormOpen = () => {
     setFormOpen(!formOpen);
@@ -117,6 +137,7 @@ const ChatDetailContext = ({
         setPreference,
         resources,
         refreshResources,
+        pollStatus,
       }}
     >
       {children}
