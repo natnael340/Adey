@@ -446,3 +446,17 @@ test("a visitor who returns before writing sees the greeting in the current lang
   const { ui } = await openChat({ ...MANY, messages: [{ id: 1, message: "Welcome!", sender: "AI" }] });
   await ui.findByText("Witamy!");
 });
+
+
+test("tells the server about a language change, also one made while connecting", async () => {
+  const meta = tag("en");
+  const { ui } = await openChat(MANY);
+  meta.content = "pl";
+  await ui.findByText("Witamy!");
+  expect(socket().sent).toEqual([]);
+  socket().accept();
+  expect(socket().sent).toContainEqual({ type: "language", lang: "pl" });
+  meta.content = "am";
+  await ui.findByText("ሰላም");
+  expect(socket().sent).toContainEqual({ type: "language", lang: "am" });
+});

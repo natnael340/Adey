@@ -3,11 +3,12 @@ from asgiref.sync import async_to_sync
 from channels.exceptions import DenyConnection
 from channels.layers import InMemoryChannelLayer
 
-from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED, STANDARD_GREETING
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED, PERSON_REPLY_PREFIX, STANDARD_GREETING
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.router import Route
 from adey_apps.rag.tests.live import customer_socket
 from adey_apps.rag.person_request import open_request
 
@@ -466,16 +467,16 @@ def test_retry_at_last_allowed_question_does_not_consume_another(consumer, chat,
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("taken_over", [False, True])
-def test_detected_language_is_saved_on_the_question(consumer, chat, mocker, taken_over):
-    def reply(*args, **kwargs):
-        HumanHandOff.objects.create(bot=chat, session_id="session-1", is_handoff=taken_over)
-        return PassResult("3 dni.", language="pl")
-
-    mocker.patch("adey_apps.rag.consumers.answer", side_effect=reply)
+def test_language_is_remembered_even_when_answering_fails(consumer, chat, mocker, alert):
+    chat.reply_languages = ["pl"]
+    chat.save()
+    mocker.patch("adey_apps.rag.router.route", return_value=Route("knowledge", "x", "pl"))
+    mocker.patch("adey_apps.rag.router.RagPass").return_value.run.side_effect = RuntimeError("openai down")
     consumer.connect()
-    say(consumer, "ile trwa dostawa?")
+    say(consumer, "ile trwa dostawa?", "halo?")
     assert Message.objects.get(message="ile trwa dostawa?").language == "pl"
+    reply = PERSON_REPLY_PREFIX["repeated_failure"]["pl"] + PERSON_AWAY["pl"]
+    assert consumer.send_json.call_args.args[0]["message"] == reply
 
 
 @pytest.mark.django_db
@@ -487,6 +488,44 @@ def test_greets_in_the_widget_language_once(consumer, query, language):
     assert (greeting.message, greeting.language) == (STANDARD_GREETING[language], language)
     assert consumer.send_json.call_args.args[0]["message"] == STANDARD_GREETING[language]
 
-    consumer.scope["query_string"] = b"lang=am"
     consumer.connect()
     assert Message.objects.count() == 1
+
+
+def reconnect(consumer):
+    consumer.scope["query_string"] = b"lang=pl"
+    consumer.connect()
+
+
+def switch(consumer):
+    consumer.receive_json({"type": "language", "lang": "pl"})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", [reconnect, switch])
+def test_unanswered_greeting_follows_the_widget_language(consumer, chat, change):
+    chat.reply_languages = ["pl"]
+    chat.save()
+    consumer.connect()
+    change(consumer)
+    greeting = Message.objects.get()
+    assert (greeting.message, greeting.language) == (STANDARD_GREETING["pl"], "pl")
+    assert chat.session_language("session-1") == "pl"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("change", [reconnect, switch])
+def test_answered_greeting_stays(consumer, mocker, change):
+    mocker.patch("adey_apps.rag.consumers.answer", return_value=PassResult("nine"))
+    consumer.connect()
+    say(consumer, "hours?")
+    change(consumer)
+    assert Message.objects.order_by("id").first().message == STANDARD_GREETING["en"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("lang", ["xx", None, ["pl"], {}])
+def test_unknown_language_changes_nothing(consumer, lang):
+    consumer.connect()
+    consumer.receive_json({"type": "language", "lang": lang})
+    assert Message.objects.get().language == "en"

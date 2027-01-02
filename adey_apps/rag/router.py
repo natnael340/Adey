@@ -19,7 +19,7 @@ from adey_apps.rag.constants import (
     ROUTER_INSTRUCTIONS,
 )
 from adey_apps.rag.conversation_pass import ConversationPass
-from adey_apps.rag.models import Chat, PersonRequest
+from adey_apps.rag.models import Chat, Message, MessageTypeChoices, PersonRequest
 from adey_apps.rag.passes import PassResult
 from adey_apps.rag.person_request import open_request, recently_alerted, request_person, save_contact
 from adey_apps.rag.rag_pass import RagPass
@@ -104,6 +104,12 @@ class RouterPass:
     def run(self, question: str, session_id: str, history: list[BaseMessage]) -> PassResult:
         skills = enabled_skills(self.chat, session_id)
         decision = route(self.chat, question, history, skills, open_request(self.chat, session_id))
+        if decision.language:
+            # now, not with the answer: the apology for a failed answer needs it too
+            asked = Message.objects.filter(
+                chat=self.chat, session_id=session_id, message_type=MessageTypeChoices.HUMAN
+            ).order_by("-id")[:1]
+            Message.objects.filter(pk__in=asked.values("pk")).update(language=decision.language)
         language = decision.language or self.chat.session_language(session_id)
         logger.info("router chat=%s route=%s reason=%s language=%s",
                     self.chat.pk, decision.name, decision.reason, language)

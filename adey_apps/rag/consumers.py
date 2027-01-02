@@ -72,6 +72,8 @@ class ChatConsumer(JsonWebsocketConsumer):
             self.group = conversation_group(chat, self.session_id)
             async_to_sync(channel_call)("group_add", self.group, self.channel_name)
             initial_message_exists = Message.objects.filter(chat=chat, session_id=self.session_id).exists()
+            if initial_message_exists:
+                self.translate_greeting(query.get("lang"))
 
             self.accept()
             if not initial_message_exists:
@@ -89,6 +91,14 @@ class ChatConsumer(JsonWebsocketConsumer):
             raise DenyConnection("Chat with this identifier does not exist.")
     
 
+    def translate_greeting(self, language):
+        """The widget's language changed. Until the customer writes, the conversation follows it."""
+        messages = Message.objects.filter(chat=self.chat, session_id=self.session_id).order_by("id")[:2]
+        if language in Chat.WidgetLanguageChoices.values and [m.message_type for m in messages] == [MessageTypeChoices.AI]:
+            Message.objects.filter(pk=messages[0].pk).update(
+                language=language, message=self.chat.greeting(language)
+            )
+
     def disconnect(self, code):
         if self.group:
             async_to_sync(channel_call)("group_discard", self.group, self.channel_name)
@@ -104,6 +114,8 @@ class ChatConsumer(JsonWebsocketConsumer):
             after = content.get("after", 0)
             if isinstance(after, int) and 0 <= after < 2**63:
                 self.send_json(delivery.snapshot(self.chat, self.session_id, after))
+        elif content["type"] == "language":
+            self.translate_greeting(content.get("lang"))
         elif content["type"] == "message":
             client_id = content.get("client_id")
             if "client_id" in content and (not storable_text(client_id) or not 1 <= len(client_id) <= 64):
@@ -124,8 +136,6 @@ class ChatConsumer(JsonWebsocketConsumer):
             except Exception as e:
                 logger.error(e.__str__())
                 result = None
-            if result and result.language:
-                Message.objects.filter(pk=question.pk).update(language=result.language)
             if is_handed_off(self.chat, self.session_id):
                 if question.client_id:
                     self.send_json(delivery.finish(question, handed_off=True))

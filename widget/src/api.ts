@@ -71,15 +71,16 @@ export class Conversation {
     }
   }
 
-  /** Used from the next connection on. */
   setLanguage(language: string) {
     this.url.searchParams.set("lang", language);
+    this.send({ type: "language", lang: language });
   }
 
   connect() {
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
     clearTimeout(this.reconnect);
     const socket = (this.socket = new WebSocket(this.url));
+    const asked = this.url.searchParams.get("lang");
     const watch = () => {
       clearTimeout(this.watchdog);
       this.watchdog = window.setTimeout(() => {
@@ -103,6 +104,8 @@ export class Conversation {
       if (this.socket !== socket) return;
       this.onStatus(true);
       sync();
+      const lang = this.url.searchParams.get("lang");
+      if (lang !== asked) this.send({ type: "language", lang });
       this.heartbeat = window.setInterval(sync, 25000);
       this.flush();
       if (this.seen) this.markSeen();

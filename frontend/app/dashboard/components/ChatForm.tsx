@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
+import { DEFAULT_WIDGET_SETTINGS, WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -92,6 +92,7 @@ const ChatForm = ({
     control,
     setValue,
     watch,
+    getValues,
     setError,
     clearErrors,
     trigger,
@@ -103,6 +104,16 @@ const ChatForm = ({
 
   const defaultLanguage = watch("language", chatForm.widget_language);
   const replyLanguages = watch("replyLanguages", chatForm.reply_languages);
+  const changeDefaultLanguage = (next: string) => {
+    // each greeting stays with its language, and the old default stays allowed
+    const standard = DEFAULT_WIDGET_SETTINGS.intro_text;
+    const current = getValues("greeting");
+    const translated = getValues(`greetings.${next}`) ?? chatForm.greetings[next];
+    setValue(`greetings.${defaultLanguage}`, current === standard ? "" : current);
+    setValue("greeting", translated?.trim() ? translated : standard, { shouldValidate: true });
+    setValue("replyLanguages", Array.from(new Set([...replyLanguages, defaultLanguage, next])));
+    setValue("language", next);
+  };
   const urlError = errors.urls?.message ?? errors.root?.urls?.message;
 
   const onSubmit = async (data: ChatFormValues) => {
@@ -306,7 +317,7 @@ const ChatForm = ({
               render={({ field }) => (
                 <div>
                   <Label htmlFor="language">Default language</Label>
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={changeDefaultLanguage}>
                     <SelectTrigger id="language">
                       <SelectValue />
                     </SelectTrigger>

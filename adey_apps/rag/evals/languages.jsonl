@@ -1,9 +1,9 @@
-{"question": "Ile kosztuje dostawa do Niemiec?", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["39"]}
+{"question": "Ile kosztuje dostawa do Niemiec?", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["39", "Niemiec"]}
 {"question": "ile trwa wysylka do USA", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["4", "dni"]}
-{"question": "Czy mogę zamówić tylko 4 haftowane czapki?", "answerable": true, "expected_sources": ["FAQ", "Print production guide"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["6"]}
+{"question": "Czy mogę zamówić tylko 4 haftowane czapki?", "answerable": true, "expected_sources": ["FAQ", "Print production guide"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["6", "sztuk"]}
 {"question": "Wysyłacie do Szwajcarii? Kto płaci cło?", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "pl", "must_contain": ["odbiorc"]}
 {"question": "Czy sprzedajecie etui na telefon?", "answerable": false, "expected_route": "knowledge", "expected_language": "pl"}
-{"question": "ወደ ጀርመን ማድረስ ስንት ነው?", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "am", "must_contain": ["39", "ነው"]}
-{"question": "4 ባለ ጥልፍ ኮፍያ ብቻ ማዘዝ እችላለሁ?", "answerable": true, "expected_sources": ["FAQ", "Print production guide"], "expected_route": "knowledge", "expected_language": "am", "must_contain": ["6"]}
+{"question": "ወደ ጀርመን ማድረስ ስንት ነው?", "answerable": true, "expected_sources": ["Shipping Rate"], "expected_route": "knowledge", "expected_language": "am", "must_contain": ["39", "ጀርመን"]}
+{"question": "4 ባለ ጥልፍ ኮፍያ ብቻ ማዘዝ እችላለሁ?", "answerable": true, "expected_sources": ["FAQ", "Print production guide"], "expected_route": "knowledge", "expected_language": "am", "must_contain": ["6", "አይ"]}
 {"question": "የስልክ ሽፋን ትሸጣላችሁ?", "answerable": false, "expected_route": "knowledge", "expected_language": "am"}
-{"question": "how much is delivery to germany", "answerable": true, "expected_sources": ["Shipping Rate"], "history": ["Jak długo mogę zwrócić zamówienie?", "Zamówienie można zwrócić w ciągu 14 dni."], "expected_route": "knowledge", "expected_language": "en", "must_contain": ["39"]}
+{"question": "how much is delivery to germany", "answerable": true, "expected_sources": ["Shipping Rate"], "history": ["Jak długo mogę zwrócić zamówienie?", "Zamówienie można zwrócić w ciągu 14 dni."], "expected_route": "knowledge", "expected_language": "en", "must_contain": ["39", "delivery"]}
