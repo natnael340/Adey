@@ -3,10 +3,14 @@ import re
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from rest_framework.exceptions import PermissionDenied
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import BasePermission
 
-from adey_apps.users.models import Plan, Subscription, User, Workspace, WorkspaceMember
+from adey_apps.users.models import (
+    INVITE_LIFETIME, Plan, Subscription, User, Workspace, WorkspaceInvite, WorkspaceMember
+)
 
 
 def get_membership(user: User, identifier: str | None = None) -> WorkspaceMember:
@@ -60,7 +64,49 @@ def create_workspace(user: User) -> Workspace:
             workspace=workspace, user=user, is_admin=True, can_chat=True, can_manage_bots=True
         )
         if plan:
-            Subscription.objects.create(workspace=workspace, user=user, plan=plan)
+            # one-to-one and only for the old backend, so a second workspace leaves it empty
+            linked = Subscription.objects.filter(user=user).exists()
+            Subscription.objects.create(workspace=workspace, user=None if linked else user, plan=plan)
+    return workspace
+
+
+class InviteGone(NotFound):
+    default_detail = "This invitation has expired or was already used."
+
+
+def open_invites():
+    return WorkspaceInvite.objects.filter(created__gt=timezone.now() - INVITE_LIFETIME)
+
+
+def accept_invite(user: User, identifier) -> Workspace:
+    administered = Workspace.objects.filter(workspacemember__user=user, workspacemember__is_admin=True)
+    invited_to = WorkspaceInvite.objects.filter(identifier=identifier).values("workspace")
+    with transaction.atomic():
+        # Lock order: user, workspaces by id, invite. The workspace locks also keep
+        # a bot, order or invite from being added to a workspace about to be deleted.
+        User.objects.select_for_update(no_key=True).get(pk=user.pk)
+        list(Workspace.objects.select_for_update().order_by("pk").filter(
+            Q(pk__in=administered.values("pk")) | Q(pk__in=invited_to)
+        ))
+        invite = (
+            open_invites().select_for_update(of=("self",)).select_related("workspace")
+            .filter(identifier=identifier).first()
+        )
+        if invite is None:
+            raise InviteGone()
+        workspace = invite.workspace
+        if workspace.workspacemember_set.filter(user=user).exists():
+            return workspace
+        WorkspaceMember.objects.create(
+            workspace=workspace, user=user, can_chat=invite.can_chat, can_manage_bots=invite.can_manage_bots
+        )
+        invite.delete()
+        # only a workspace that was never used
+        administered.filter(
+            name="", chat=None, subscriptionorder=None, workspaceinvite=None
+        ).exclude(
+            members__in=User.objects.exclude(pk=user.pk)
+        ).exclude(subscription__plan__price__gt=0).delete()
     return workspace
 
 

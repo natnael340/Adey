@@ -95,6 +95,24 @@ def send_pwd_email(to_email: str, url: str) -> None:
     )
 
 
+def send_join_email(to_email: str, url: str, workspace_name: str) -> None:
+    team = f"“{workspace_name[:80]}”" if workspace_name else "a team"
+    context = {
+        "email_verification_url": url,
+        "title": "You're invited to join a team on Adey",
+        "body": f"You've been invited to join {team} on Adey.",
+        "btn_txt": "Join the team",
+        "expiry": "7 days",
+    }
+    send_mail(
+        context["title"],
+        render_to_string("email_template.txt", context),
+        settings.DEFAULT_FROM_EMAIL,
+        [to_email],
+        html_message=render_to_string("email_template.html", context),
+    )
+
+
 def send_person_email(to_emails: list[str], url: str, body: str) -> None:
     context = {
         "email_verification_url": url,

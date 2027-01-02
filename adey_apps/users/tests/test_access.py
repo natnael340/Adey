@@ -1,13 +1,14 @@
 import pytest
 from django.db import IntegrityError, transaction
 from django.urls import reverse
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 
 from adey_apps.rag import urls as rag_urls
 from adey_apps.rag.models import WidgetPreference
 from adey_apps.users import urls as users_urls
 from adey_apps.users.models import Plan, Subscription, User, WorkspaceMember
-from adey_apps.users.views import UserDetailView
+from adey_apps.users.views import InviteView, UserDetailView
+from adey_apps.users.workspaces import HasAccess
 
 pytestmark = pytest.mark.django_db
 
@@ -82,10 +83,11 @@ def test_admin_reaches_everything(call, chat, method, path, needs):
 
 def test_every_signed_in_endpoint_names_its_access():
     views = {pattern.callback.cls for pattern in (*rag_urls.urlpatterns, *users_urls.urlpatterns)}
-    signed_in = {view for view in views if IsAuthenticated in view.permission_classes}
-    assert {view for view in signed_in if len(view.permission_classes) < 2} == {UserDetailView}
+    signed_in = {view for view in views if {IsAuthenticated, IsAuthenticatedOrReadOnly} & set(view.permission_classes)}
+    named = {view for view in signed_in if any(issubclass(p, HasAccess) for p in view.permission_classes)}
+    assert signed_in - named == {UserDetailView, InviteView}
     # the access lookup fails on an anonymous user
-    assert all(view.permission_classes[0] is IsAuthenticated for view in signed_in)
+    assert all(view.permission_classes[0] is IsAuthenticated for view in named)
 
 
 @pytest.mark.parametrize("path", ["rag/chats/", "rag/messages/", "workspace"])

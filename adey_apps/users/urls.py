@@ -14,6 +14,9 @@ from adey_apps.users.views import (
     PasswordResetConfirmView,
     UserDetailView,
     WorkspaceView,
+    MemberViewSet,
+    InviteViewSet,
+    InviteView,
 )
 
 
@@ -30,9 +33,12 @@ urlpatterns = [
     path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("user/me", UserDetailView.as_view(), name="user_detail"),
     path("workspace", WorkspaceView.as_view(), name="workspace"),
+    path("invites/<uuid:identifier>", InviteView.as_view(), name="invite"),
     path("user/subscription", SubscriptionApiView.as_view(), name="user_subscription"),
 ]
 
 router.register("plans", PlanViewSet, "plans")
+router.register("workspace/members", MemberViewSet, "workspace-member")
+router.register("workspace/invites", InviteViewSet, "workspace-invite")
 
 urlpatterns += router.urls

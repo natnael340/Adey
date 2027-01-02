@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Optional
 from uuid import uuid4
 
@@ -127,6 +128,31 @@ class WorkspaceMember(BaseModel):
                 violation_error_message="A member needs Can chat, Can manage bots or both.",
             ),
         ]
+
+
+INVITE_LIFETIME = timedelta(days=7)
+
+
+class WorkspaceInvite(BaseModel):
+    identifier = models.UUIDField(
+        "Identifier", unique=True, db_index=True, editable=False, default=uuid4
+    )
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
+    email = models.EmailField(blank=True, default="")
+    can_chat = models.BooleanField(default=True)
+    can_manage_bots = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(can_chat=True) | models.Q(can_manage_bots=True), name="invite_has_some_access",
+                violation_error_message="An invite needs Can chat, Can manage bots or both.",
+            ),
+        ]
+
+    @property
+    def expires_at(self):
+        return self.created + INVITE_LIFETIME
 
 
 class Subscription(BaseModel):

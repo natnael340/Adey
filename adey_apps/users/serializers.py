@@ -9,8 +9,8 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
 from rest_framework import serializers, exceptions
-from adey_apps.users.models import User, Plan, Subscription, Workspace, WorkspaceMember
-from adey_apps.users.workspaces import suggested_name
+from adey_apps.users.models import User, Plan, Subscription, Workspace, WorkspaceInvite, WorkspaceMember
+from adey_apps.users.workspaces import request_workspace, suggested_name
 
 
 
@@ -68,6 +68,37 @@ class MembershipSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkspaceMember
         fields = ("identifier", "name", "is_admin", "can_chat", "can_manage_bots")
+
+
+class AccessSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        current = self.instance or self.Meta.model()
+        if not any(attrs.get(switch, getattr(current, switch)) for switch in ("can_chat", "can_manage_bots")):
+            raise serializers.ValidationError("Choose at least one.")
+        return attrs
+
+
+class MemberSerializer(AccessSerializer):
+    email = serializers.EmailField(source="user.email", read_only=True)
+
+    class Meta:
+        model = WorkspaceMember
+        fields = ("id", "email", "is_admin", "can_chat", "can_manage_bots")
+        read_only_fields = ("is_admin",)
+
+
+class InviteSerializer(AccessSerializer):
+    expires_at = serializers.DateTimeField(read_only=True)
+
+    class Meta:
+        model = WorkspaceInvite
+        fields = ("identifier", "email", "can_chat", "can_manage_bots", "expires_at")
+
+    def validate_email(self, email):
+        members = request_workspace(self.context["request"]).members
+        if email and members.filter(email__iexact=email).exists():
+            raise serializers.ValidationError("This person is already on your team.")
+        return email
 
 
 class UserReadSerializer(serializers.Serializer):

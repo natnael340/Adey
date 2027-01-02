@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.forms import BaseInlineFormSet
-from adey_apps.users.models import User, Plan, Subscription, SubscriptionOrder, TokenGenerationLog, Workspace, WorkspaceMember
+from adey_apps.users.models import User, Plan, Subscription, SubscriptionOrder, TokenGenerationLog, Workspace, WorkspaceInvite, WorkspaceMember
 # Register your models here.
 
 @admin.register(User)
@@ -53,6 +53,11 @@ class SubscriptionInline(admin.StackedInline):
 class WorkspaceAdmin(admin.ModelAdmin):
     list_display = ("name", "identifier")
     inlines = (WorkspaceMemberInline, SubscriptionInline)
+
+
+@admin.register(WorkspaceInvite)
+class WorkspaceInviteAdmin(admin.ModelAdmin):
+    list_display = ("workspace", "email", "can_chat", "can_manage_bots", "created")
 
 
 @admin.register(Subscription)

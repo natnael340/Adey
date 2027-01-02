@@ -2,11 +2,14 @@ import logging
 
 from datetime import datetime, timedelta
 
-from rest_framework import status
+from django.db import transaction
+from rest_framework import mixins, status
 from rest_framework.generics import GenericAPIView, RetrieveAPIView, UpdateAPIView
-from rest_framework.viewsets import ReadOnlyModelViewSet
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.viewsets import GenericViewSet, ReadOnlyModelViewSet
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from dj_rest_auth.registration.views import SocialLoginView
 from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
@@ -14,11 +17,14 @@ from allauth.socialaccount.providers.oauth2.client import OAuth2Client
 from django_filters import rest_framework as filters
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
-from adey_apps.users.models import User, Plan, TokenGenerationLog
-from adey_apps.users.serializers import AdTokenObtainPairSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer, WorkspaceSerializer
+from adey_apps.users.models import User, Plan, TokenGenerationLog, Workspace, WorkspaceMember
+from adey_apps.users.serializers import AdTokenObtainPairSerializer, InviteSerializer, MemberSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer, WorkspaceSerializer
+from adey_apps.users.tasks import send_invite_email
 from adey_apps.users.utils import AESCipher, send_email_verification_email, send_password_reset_email
 from adey_apps.users.tokens import account_activation_token
-from adey_apps.users.workspaces import IsWorkspaceAdmin, request_workspace
+from adey_apps.users.workspaces import (
+    InviteGone, IsWorkspaceAdmin, accept_invite, create_workspace, open_invites, request_workspace
+)
 
 
 logger = logging.getLogger(__name__)
@@ -196,3 +202,78 @@ class WorkspaceView(UpdateAPIView):
 
     def get_object(self):
         return request_workspace(self.request)
+
+
+class MemberViewSet(mixins.ListModelMixin, mixins.UpdateModelMixin, mixins.DestroyModelMixin, GenericViewSet):
+    permission_classes = (IsAuthenticated, IsWorkspaceAdmin)
+    serializer_class = MemberSerializer
+    http_method_names = ["get", "patch", "delete"]
+
+    def get_queryset(self):
+        members = WorkspaceMember.objects.filter(
+            workspace=request_workspace(self.request)
+        ).select_related("user").order_by("id")
+        if self.request.method == "GET":
+            return members
+        # locked, so saving a switch can't bring back someone removed meanwhile
+        return members.filter(is_admin=False).select_for_update(of=("self",))
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_destroy(self, member):
+        # locked, so two teams removing the same person can't both think the other still has them
+        user = User.objects.select_for_update(no_key=True).get(pk=member.user_id)
+        member.delete()
+        if not user.workspacemember_set.exists():
+            create_workspace(user)
+
+
+class InviteViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.DestroyModelMixin, GenericViewSet):
+    permission_classes = (IsAuthenticated, IsWorkspaceAdmin)
+    serializer_class = InviteSerializer
+    http_method_names = ["get", "post", "delete"]
+    lookup_field = "identifier"
+    throttle_scope = "invite"
+
+    def get_throttles(self):
+        # the email carries a name the sender chose, so it must not become a way to send spam
+        return [ScopedRateThrottle()] if self.request.method == "POST" else []
+
+    def get_queryset(self):
+        return open_invites().filter(workspace=request_workspace(self.request)).order_by("id")
+
+    def perform_create(self, serializer):
+        workspace = request_workspace(self.request)
+        email = serializer.validated_data.get("email")
+        with transaction.atomic():
+            # inviting one address twice at once must still leave one invite
+            Workspace.objects.select_for_update().get(pk=workspace.pk)
+            if email:
+                workspace.workspaceinvite_set.filter(email__iexact=email).delete()
+            invite = serializer.save(workspace=workspace)
+        if email:
+            url = f"{'https' if settings.TLS_ENABLED else 'http'}://{settings.FRONTEND_DOMAIN}/invite/{invite.identifier}"
+            try:
+                send_invite_email.delay(email, url, workspace.name)
+            except Exception:
+                # the invite is saved, and the admin can still copy its link
+                logger.exception("could not queue the email for invite %s", invite.pk)
+
+
+class InviteView(APIView):
+    permission_classes = (IsAuthenticatedOrReadOnly,)
+
+    def get(self, request, identifier):
+        invite = open_invites().filter(identifier=identifier).select_related("workspace").first()
+        if invite is None:
+            raise InviteGone()
+        return Response({"workspace": invite.workspace.name})
+
+    def post(self, request, identifier):
+        return Response(WorkspaceSerializer(accept_invite(request.user, identifier)).data)

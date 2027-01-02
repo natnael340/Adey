@@ -202,7 +202,7 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.SessionAuthentication",
         "rest_framework_simplejwt.authentication.JWTAuthentication",
         ),
-    "DEFAULT_THROTTLE_RATES": {"skill_validate": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {"skill_validate": "10/min", "invite": "20/hour"},
 }
 
 UPDATE_LAST_LOGIN = True
