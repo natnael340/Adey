@@ -139,7 +139,7 @@ def test_keyword_search_matches_forms_spellings_and_typos(pg_vector_db, fake_rag
     "PA-4471", "price of pa4471", "PA 4471 please", "PA\u20114471", "ile kosztuje Pa_4471?", "የPA-4471ን ዋጋ",
 ])
 def test_a_code_finds_its_passage_first_and_not_its_neighbour(indexed, mocker, question):
-    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts: texts)
+    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts, **_: texts)
     chat, _ = indexed(
         "Code PA-4472 costs 10.", "Code PA-4471 costs 20.", "Code PA-4417 costs 30.", "Code PB-4471 costs 40.",
         "We sell 4471 kinds of cups.", "What is the price, please?",
@@ -184,7 +184,7 @@ def test_amharic_questions_are_searched_by_meaning_in_english(
     db, chat, resource_factory, mocker, question, translated, dense_query
 ):
     resource_factory(chat=chat)
-    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts: [f"English: {t}" for t in texts])
+    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts, **_: [f"English: {t}" for t in texts])
     searches = [mocker.patch(f"adey_apps.rag.retrieval.{n}_search", return_value=[]) for n in ("dense", "keyword", "code")]
     hybrid_search(str(chat.identifier), question, translated=translated)
     assert [s.call_args.args[1] for s in searches] == [dense_query, question, question]
@@ -194,3 +194,27 @@ def test_a_failed_translation_still_searches(pg_vector_db, fake_rag_embeddings, 
     chat, _ = indexed("Mug KB-204.")
     mocker.patch("adey_apps.rag.translation.to_english", side_effect=RuntimeError("openai down"))
     assert found(chat, "የKB-204 ዋጋ") == {"Mug KB-204."}
+
+
+@pytest.mark.parametrize("search", [code_search, keyword_search])
+def test_word_searches_stay_in_the_bot_and_its_allowed_versions(pg_vector_db, fake_rag_embeddings, search):
+    add_chunks("a", ["KB-204 blanket"])
+    add_chunks("a", ["KB-204 supplier cost"], version="hidden")
+    add_chunks("b", ["KB-204 of another shop"])
+    assert [c.text for c in search("a", "KB-204 blanket", 20, ["v1"])] == ["KB-204 blanket"]
+    assert search("a", "KB-204 blanket", 20, []) == []
+
+
+def test_the_longest_matching_code_comes_first(pg_vector_db, fake_rag_embeddings):
+    add_chunks("a", ["Code KB-204, plain.", "KB-204, 204-WHT and KB-204-BLK", "Code KB-204-WHT, white."])
+    assert code_search("a", "price of KB-204-WHT", 20, ["v1"])[0].text == "Code KB-204-WHT, white."
+
+
+def test_a_pasted_list_of_codes_is_cut(mocker):
+    run = mocker.patch("adey_apps.rag.retrieval._run", return_value=[])
+    pasted = "KB-204 " + " ".join(f"XY-{n}" for n in range(5000))
+    code_search("a", pasted, 20, ["v1"])
+    keyword_search("a", pasted, 20, ["v1"])
+    codes, words = run.call_args_list
+    assert "kb204" in codes.kwargs["codes"] and len(codes.kwargs["codes"]) == 50
+    assert len(words.kwargs["query"]) == 1000

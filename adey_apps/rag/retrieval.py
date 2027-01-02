@@ -9,6 +9,8 @@ from adey_apps.rag.translation import needs_english, question_in_english
 
 DENSE_TOP_K = 20
 MIN_SIMILARITY = 0.3
+MAX_QUERY = 1000  # characters read by the word searches, which take longer with every word
+MAX_CODES = 50
 MAX_FUZZY_WORDS = 50  # comparing every word of a pasted page takes seconds, and it has enough exact words
 
 
@@ -23,7 +25,7 @@ def possible_codes(question: str) -> list[str]:
     """Letters and digits that stand next to each other, joined: "price of KB 204" may mean the code kb204."""
     parts = re.findall(r"[a-z]+|[0-9]+", question.lower())
     joined = ("".join(parts[i:i + size]) for size in range(2, 6) for i in range(len(parts) - size + 1))
-    return list(dict.fromkeys(code for code in joined if not code.isalpha() and not code.isdigit()))
+    return list(dict.fromkeys(code for code in joined if not code.isalpha() and not code.isdigit()))[:MAX_CODES]
 
 
 def public_versions(chat_id: str) -> list[str]:
@@ -47,15 +49,15 @@ def _run(sql: str, **params) -> list[Chunk]:
 
 
 def code_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[Chunk]:
-    """Passages with a code from the question, those with the most of them first."""
+    """Passages with a code from the question, the longest code first: KB-204-WHT before KB-204."""
     return _run(
         f"""
         SELECT langchain_id, content, langchain_metadata, chat_id FROM {CHUNK_TABLE}
         WHERE chat_id = :chat_id AND langchain_metadata->>'version' = ANY(:versions) AND search_words && :codes
-        ORDER BY (SELECT count(*) FROM unnest(search_words) word WHERE word = ANY(:codes)) DESC, langchain_id
+        ORDER BY (SELECT max(length(word)) FROM unnest(search_words) word WHERE word = ANY(:codes)) DESC, langchain_id
         LIMIT :k
         """,
-        chat_id=chat_id, versions=versions, codes=possible_codes(query), k=k,
+        chat_id=chat_id, versions=versions, codes=possible_codes(query[:MAX_QUERY]), k=k,
     )
 
 
@@ -92,7 +94,7 @@ def keyword_search(chat_id: str, query: str, k: int, versions: list[str]) -> lis
         SELECT langchain_id, content, langchain_metadata, chat_id
         FROM scores JOIN {CHUNK_TABLE} USING (langchain_id) ORDER BY score DESC, langchain_id
         """,
-        chat_id=chat_id, versions=versions, query=query, k=k,
+        chat_id=chat_id, versions=versions, query=query[:MAX_QUERY], k=k,
     )
 
 
