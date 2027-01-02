@@ -239,7 +239,7 @@ function Resources() {
                   <Badge variant="secondary">Internal</Badge>
                 )}
               </a>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex flex-wrap items-center gap-1">
                 {resource.is_internal && (
                   <Button
                     variant="outline"

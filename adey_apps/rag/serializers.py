@@ -400,7 +400,7 @@ class ChatDetailSerializer(serializers.ModelSerializer):
         return ""
 
     def get_resources(self, instance):
-        return ResourceReadSerializer(instance.resource_set.all(), many=True).data
+        return ResourceReadSerializer(instance.resource_set.order_by("pk"), many=True).data
 
 
 class ChatBotSerializer(serializers.Serializer):

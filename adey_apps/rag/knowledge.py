@@ -96,7 +96,11 @@ def wake_builder() -> None:
     from adey_apps.rag.tasks import build_documents
 
     try:
-        build_documents.apply_async(retry=False)
+        with build_documents.app.connection_for_write() as broker:
+            # the owner waits for this upload; by default a missing broker takes 6 seconds, even with retry=False
+            broker.connect_timeout = 2
+            broker.transport_options = {"max_retries": 1, "interval_start": 0, "interval_step": 0}
+            build_documents.apply_async(connection=broker, retry=False)
     except Exception:
         # the document is saved as waiting, and the worker looks for those every minute
         logger.exception("could not wake the document builder")

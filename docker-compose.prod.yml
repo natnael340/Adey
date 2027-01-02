@@ -72,6 +72,8 @@ services:
     networks:
       - adey_network
     stop_grace_period: 30s
+    # uses about 450 MB; a file that needs more than this fails instead of starving the chat
+    mem_limit: 1536m
     command: celery -A adey worker -Q knowledge -c 2 -B -s /tmp/celerybeat-schedule --loglevel=info
 
   # own queue so topic clustering never delays chat work; -c 1 keeps topic creation race-free

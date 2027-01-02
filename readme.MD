@@ -52,6 +52,13 @@ For production, use `docker-compose.prod.yml` instead.
 6. The consumer saves the reply and sends it back, through `delivery.py` when the message has a client ID. Widgets before 1.1.0 send none.
 7. After a takeover the owner replies from Messages: `HumanHandOffViewSet` (`views.py`) posts through `handoff.py` to the same websocket.
 
+## 📄 How a document goes live
+
+1. An upload or a change saves the document as `waiting` and wakes `knowledge_worker` (`wake_builder` in `adey_apps/rag/knowledge.py`).
+2. The worker claims the oldest waiting document, embeds only new text, then swaps old and new passages in one step (`index_document` in `ingest.py`). Until then the old version answers.
+3. A document that looks internal stops in `review` until its owner decides. A file that can't be used becomes `failed` with a reason.
+4. The worker also looks for waiting documents every minute, so an upload made while the broker was down is not lost. A build without a sign of life for 90 seconds starts again where it stopped, at most 3 times.
+
 ## 🚢 Deployment
 
 Every push to `main` runs the CI tests, builds an image (`ghcr.io/natnael340/adey:<commit-sha>`) and deploys it to EC2 with a blue/green switch (`devops/scripts/deploy.sh`):

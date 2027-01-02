@@ -119,6 +119,13 @@ def test_upload_can_be_marked_internal(chat, logged_in_client):
     assert _upload(logged_in_client, chat, b"Margin 40%.", is_internal="true").json()["is_internal"] is True
 
 
+def test_documents_keep_their_order_while_they_build(chat, logged_in_client, resource_factory):
+    slugs = [resource_factory(chat=chat).slug for _ in range(3)]
+    Resource.objects.filter(slug=slugs[0]).update(build_progress=50)
+    listed = logged_in_client.get(reverse("chat-detail", args=[chat.slug])).json()["resources"]
+    assert [resource["slug"] for resource in listed] == slugs
+
+
 def test_unreadable_upload_is_accepted_and_fails_in_the_background(chat, logged_in_client):
     file = SimpleUploadedFile("scan.pdf", b"%PDF-1.4\nbroken")
     response = logged_in_client.post(reverse("resource-list", args=[chat.slug]), {"name": "Scan", "document": file})
