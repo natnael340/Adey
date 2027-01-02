@@ -13,7 +13,9 @@ import {
   UserType,
   HandoffType,
   SessionMessageType,
+  WorkspaceType,
 } from "../types/types";
+import { pageWorkspace } from "./workspace";
 
 const BASE_URL = `${process.env.NEXT_PUBLIC_BACKEND_PROTOCOL}://${process.env.NEXT_PUBLIC_BACKEND_DOMAIN}`;
 
@@ -25,18 +27,26 @@ class Api {
   private token: string;
   private axios: AxiosInstance;
 
-  constructor(token: string) {
+  constructor(token: string, workspace = pageWorkspace) {
     this.token = token;
     this.axios = Axios.create({
       baseURL: `${BASE_URL}/api/v1/`,
       headers: {
         Authorization: "Bearer " + this.token,
+        ...(workspace && { "X-Workspace": workspace }),
       },
     });
   }
 
   async get_user_info() {
     const { data } = await this.axios.get<UserType>("user/me");
+    return data;
+  }
+
+  async rename_workspace(name: string) {
+    const { data } = await this.axios.patch<WorkspaceType>("workspace", {
+      name,
+    });
     return data;
   }
 

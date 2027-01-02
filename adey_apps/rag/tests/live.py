@@ -30,12 +30,15 @@ async def customer_socket(chat, session_id):
 
 
 @asynccontextmanager
-async def agent_socket(user=None):
+async def agent_socket(user=None, workspace=None):
     ws = WebsocketCommunicator(URLRouter(websocket_urlpatterns), "rag/agent/")
     assert (await ws.connect())[0]
     try:
         if user:
-            await ws.send_json_to({"type": "login", "token": str(AccessToken.for_user(user))})
+            frame = {"type": "login", "token": str(AccessToken.for_user(user))}
+            if workspace:
+                frame["workspace"] = str(workspace.identifier)
+            await ws.send_json_to(frame)
             assert await ws.receive_json_from() == {"type": "ready"}
         yield ws
     finally:

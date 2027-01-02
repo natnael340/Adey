@@ -1,11 +1,15 @@
 import pytest
 from asgiref.sync import async_to_sync
 from django.urls import reverse
+from django.utils.timezone import now
+from rest_framework_simplejwt.tokens import AccessToken
 
 from adey_apps.rag.handoff import save_message
 from adey_apps.rag.models import HumanHandOff, Message
 from adey_apps.rag.passes import PassResult
+from adey_apps.rag.person_request import request_person
 from adey_apps.rag.tests.live import agent_socket, call, customer_socket, subscribe
+from adey_apps.users.models import Workspace
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -137,6 +141,87 @@ def test_other_owners_conversation_is_not_found(owner, chat_factory):
             }
             await call(save_message, foreign, "a", "secret", "HUMAN")
             assert await ws.receive_nothing()
+
+    async_to_sync(scenario)()
+
+
+def test_socket_follows_the_named_workspace(owned_chat, owner, chat_factory, mocker):
+    mocker.patch("adey_apps.rag.person_request.send_person_alert")
+    second = Workspace.objects.create(name="Second")
+    second.members.add(owner)
+    twin = chat_factory(user=owner, workspace=second, slug=owned_chat.slug)
+    Message.objects.create(chat=twin, session_id="a", message="hello from second", message_type="AI")
+
+    async def scenario():
+        async with agent_socket(owner, second) as ws:
+            frame = await subscribe(ws, twin, "a")
+            assert [m["message"] for m in frame["messages"]] == ["hello from second"]
+            await call(request_person, owned_chat, "a", "human_request")
+            assert await ws.receive_nothing()
+            await call(request_person, twin, "a", "human_request")
+            assert (await ws.receive_json_from())["type"] == "waiting"
+
+    async_to_sync(scenario)()
+
+
+def test_login_to_a_strangers_workspace_is_closed(owner, user_factory):
+    frame = {
+        "type": "login",
+        "token": str(AccessToken.for_user(owner)),
+        "workspace": str(user_factory().workspaces.get().identifier),
+    }
+
+    async def scenario():
+        async with agent_socket() as ws:
+            await ws.send_json_to(frame)
+            assert (await ws.receive_output())["code"] == 4401
+
+    async_to_sync(scenario)()
+
+
+def test_second_member_sees_the_same_conversation(owned_chat, owner, user_factory):
+    colleague = user_factory()
+    owned_chat.workspace.members.add(colleague)
+
+    async def scenario():
+        async with agent_socket(owner) as first, agent_socket(colleague, owned_chat.workspace) as second:
+            for ws in (first, second):
+                frame = await subscribe(ws, owned_chat, "a")
+                assert [m["message"] for m in frame["messages"]] == ["hello a"]
+            await call(save_message, owned_chat, "a", "to both", "HUMAN")
+            for ws in (first, second):
+                assert (await ws.receive_json_from())["message"]["message"] == "to both"
+
+    async_to_sync(scenario)()
+
+
+leaving = pytest.mark.parametrize("leave", [
+    lambda chat, user: chat.workspace.members.remove(user),
+    lambda chat, user: user.delete(),
+], ids=["removed", "deleted"])
+
+
+@leaving
+def test_someone_who_left_cannot_open_a_conversation(owned_chat, owner, leave):
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await call(leave, owned_chat, owner)
+            assert (await subscribe(ws, owned_chat, "a"))["type"] == "not_found"
+
+    async_to_sync(scenario)()
+
+
+@leaving
+def test_socket_of_someone_who_left_is_closed(owned_chat, owner, leave, mocker):
+    mocker.patch("adey_apps.rag.consumers.SEEN_INTERVAL", 0.3)
+    # login, a heartbeat that fails and must not end the checks, and the one that closes the socket
+    mocker.patch("adey_apps.rag.consumers.now", side_effect=[now(), OSError, now()])
+
+    async def scenario():
+        async with agent_socket(owner) as ws:
+            await subscribe(ws, owned_chat, "a")
+            await call(leave, owned_chat, owner)
+            assert await ws.receive_output(timeout=2) == {"type": "websocket.close", "code": 4401}
 
     async_to_sync(scenario)()
 

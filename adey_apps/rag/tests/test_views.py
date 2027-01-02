@@ -14,6 +14,7 @@ from adey_apps.rag.models import Chat, HumanHandOff, Message
 from adey_apps.rag.person_request import request_person
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
+from adey_apps.users.models import Plan, Subscription, Workspace
 
 pytestmark = pytest.mark.django_db
 
@@ -396,3 +397,90 @@ def test_deleting_the_last_document_clears_the_search_index(
             return cursor.fetchone()[0]
 
     assert [delete(resource) for resource in resources] == [2, 0]
+
+
+def _bot_in(workspace, name, chat_factory, user):
+    chat = chat_factory(user=user, workspace=workspace, slug="support", name=name)
+    Message.objects.create(chat=chat, session_id="s", message="hi", message_type="HUMAN")
+    plan = Plan.objects.create(name=name, period=Plan.MONTHLY, max_request_per_month=10,
+                               max_chatbot=1, max_webapp_per_bot=1, max_user_session=1, price=0)
+    Subscription.objects.create(workspace=workspace, plan=plan)
+    return workspace
+
+
+@pytest.fixture
+def a(user, chat_factory):
+    return _bot_in(user.workspaces.get(), "Bot A", chat_factory, user)
+
+
+@pytest.fixture
+def b(a, user, chat_factory):
+    workspace = Workspace.objects.create(name="B")
+    workspace.members.add(user)
+    return _bot_in(workspace, "Bot B", chat_factory, user)
+
+
+def in_b(b):
+    return {"HTTP_X_WORKSPACE": str(b.identifier)}
+
+
+def test_lists_show_only_the_named_workspace(logged_in_client, a, b):
+    for headers, name in (({}, "Bot A"), (in_b(b), "Bot B")):
+        assert [c["name"] for c in logged_in_client.get("/api/v1/rag/chats/", **headers).json()] == [name]
+        for query in ("", "?bot_slug=support"):
+            rows = logged_in_client.get(f"/api/v1/rag/messages/{query}", **headers).json()["results"]
+            assert [r["chat"]["name"] for r in rows] == [name]
+        stats = logged_in_client.get("/api/v1/rag/dashboard/", **headers).json()
+        assert (stats["total_chat_bots_count"], stats["total_messages_count"]) == (1, 1)
+        assert stats["user_plan"]["name"] == name
+
+
+def test_message_filter_refuses_another_workspaces_bot(logged_in_client, a, chat_factory):
+    chat_factory(slug="theirs")
+    assert logged_in_client.get("/api/v1/rag/messages/?bot_slug=theirs").status_code == 400
+
+
+def test_writes_reach_only_the_named_workspace(logged_in_client, a, b):
+    response = logged_in_client.patch("/api/v1/rag/chat/support/", {"name": "Renamed", "assistant_characters": []},
+                                      content_type="application/json", **in_b(b))
+    assert response.status_code == 200
+    assert (a.chat_set.get().name, b.chat_set.get().name) == ("Bot A", "Renamed")
+
+
+def test_new_bot_lands_in_the_named_workspace(logged_in_client, a, b):
+    assert logged_in_client.post(reverse(CHAT_CREATE_URL_NAME), data=CHAT_DATA, **in_b(b)).status_code == 201
+    assert (a.chat_set.count(), b.chat_set.count()) == (1, 2)
+
+
+@pytest.fixture
+def stranger(a, user_factory, chat_factory):
+    other = user_factory()
+    return _bot_in(other.workspaces.get(), "Theirs", chat_factory, other)
+
+
+REFUSED = {"message": "You don't have access to this workspace.", "code": "permission_denied"}
+
+
+@pytest.mark.parametrize("path", [
+    "rag/chats/", "rag/chats/support/", "rag/messages/", "rag/messages/support/s/", "rag/dashboard/",
+    "rag/support/resource/", "rag/support/skills/", "user/subscription",
+])
+def test_strangers_are_refused(logged_in_client, stranger, path):
+    response = logged_in_client.get(f"/api/v1/{path}", **in_b(stranger))
+    assert (response.status_code, response.json()) == (403, REFUSED)
+
+
+@pytest.mark.parametrize("path, data", [
+    ("rag/support/s/handoff/", {"is_handoff": True}),
+    ("rag/chat/", CHAT_DATA),
+])
+def test_strangers_cannot_write(logged_in_client, stranger, path, data):
+    response = logged_in_client.post(f"/api/v1/{path}", data, **in_b(stranger))
+    assert (response.status_code, response.json()) == (403, REFUSED)
+    assert stranger.chat_set.count() == 1
+    assert not HumanHandOff.objects.exists()
+
+
+def test_subscription_is_the_named_workspaces(logged_in_client, a, b):
+    for headers, name in (({}, "Bot A"), (in_b(b), "Bot B")):
+        assert logged_in_client.get("/api/v1/user/subscription", **headers).json()["plan"]["name"] == name

@@ -104,7 +104,8 @@ class Chat(BaseModel):
     assistant_role = models.CharField(max_length=256, blank=True)
     allowed_urls = ArrayField(models.URLField(max_length=255), blank=True, default=list)
     intro_text = models.TextField(default="Hello! How can I assist you today?")
-    user = models.ForeignKey(to="users.User", on_delete=models.CASCADE)
+    workspace = models.ForeignKey(to="users.Workspace", on_delete=models.CASCADE)
+    user = models.ForeignKey(to="users.User", on_delete=models.SET_NULL, null=True, blank=True)
     status = models.CharField("Status", max_length=8, choices=StatusChoices.choices, default="prepared")
     widget_preference = models.ForeignKey(
         to="rag.WidgetPreference", on_delete=models.SET_NULL, blank=True, null=True
@@ -115,7 +116,7 @@ class Chat(BaseModel):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=("slug", "user"), name="unique_together_slug_and_user"
+                fields=("slug", "workspace"), name="unique_together_slug_and_workspace"
             )
         ]
 

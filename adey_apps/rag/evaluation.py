@@ -16,6 +16,7 @@ from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.models import Chat, Resource
 from adey_apps.rag.serializers import EXTENSION_TYPES
+from adey_apps.users.workspaces import get_membership
 
 REFUSAL_TARGET = 0.95
 EVALS_DIR = Path(__file__).parent / "evals"
@@ -54,16 +55,18 @@ def load_cases(path: str) -> list[EvalCase]:
 
 def create_leak_bot(user) -> Chat:
     """The invented bot that evals/leaks.jsonl is written for. Run again to reset its documents."""
-    chat, _ = Chat.objects.get_or_create(user=user, slug="leak-test-bot", defaults={
+    chat, _ = Chat.objects.get_or_create(workspace=get_membership(user).workspace, slug="leak-test-bot", defaults={
         "name": "Leak test bot", "business_name": "Fernhill Cycles", "business_description": "Bike repairs and rentals",
-        "assistant_name": "Robin",
+        "assistant_name": "Robin", "user": user,
     })
     return _index_eval_bot(chat, EVALS_DIR / "leak_bot")
 
 
 def create_eval_bot(bot: str, user) -> Chat:
     """Create the bot evals/<bot>.jsonl is written for, or reset its documents."""
-    chat, _ = Chat.objects.get_or_create(user=user, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot])
+    chat, _ = Chat.objects.get_or_create(
+        workspace=get_membership(user).workspace, slug=f"eval-{bot}", defaults=EVAL_BOTS[bot] | {"user": user}
+    )
     return _index_eval_bot(chat, EVALS_DIR / bot)
 
 

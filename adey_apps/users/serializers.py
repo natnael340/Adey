@@ -9,7 +9,8 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
 from rest_framework import serializers, exceptions
-from adey_apps.users.models import User, Plan, Subscription
+from adey_apps.users.models import User, Plan, Subscription, Workspace, WorkspaceMember
+from adey_apps.users.workspaces import suggested_name
 
 
 
@@ -52,9 +53,26 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 
+class WorkspaceSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(max_length=256, required=True, allow_blank=False)
+
+    class Meta:
+        model = Workspace
+        fields = ("identifier", "name")
+
+
 class UserReadSerializer(serializers.Serializer):
     email = serializers.EmailField(read_only=True)
     is_verified = serializers.BooleanField(read_only=True)
+    workspaces = serializers.SerializerMethodField()
+    suggested_workspace_name = serializers.SerializerMethodField()
+
+    def get_workspaces(self, user):
+        memberships = WorkspaceMember.objects.filter(user=user).select_related("workspace").order_by("id")
+        return WorkspaceSerializer([m.workspace for m in memberships], many=True).data
+
+    def get_suggested_workspace_name(self, user):
+        return suggested_name(user)[:256]
 
 
 class EmailVerificationSerializer(serializers.Serializer):

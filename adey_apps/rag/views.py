@@ -54,6 +54,7 @@ from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
+from adey_apps.users.workspaces import request_workspace
 
 
 class ChatViewSet(ReadOnlyModelViewSet):
@@ -62,7 +63,7 @@ class ChatViewSet(ReadOnlyModelViewSet):
     lookup_url_kwarg = "slug"
 
     def get_queryset(self):
-        return Chat.objects.filter(user=self.request.user)
+        return Chat.objects.filter(workspace=request_workspace(self.request))
 
     def get_serializer_class(self):
         if self.action  == "list":
@@ -83,7 +84,7 @@ class ChatUpdateAPIView(UpdateAPIView):
     lookup_url_kwarg = "slug"
 
     def get_queryset(self):
-        return Chat.objects.filter(user=self.request.user)
+        return Chat.objects.filter(workspace=request_workspace(self.request))
     
 
 class ResourceViewSet(ChatMixin, ModelViewSet):
@@ -190,8 +191,8 @@ class ChatBotAnalytics(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
-        user = request.user
-        chats = user.chat_set.all()
+        workspace = request_workspace(request)
+        chats = workspace.chat_set.all()
 
         messages = Message.objects.filter(chat__in=chats)
         user_messages = messages.filter(message_type=MessageTypeChoices.HUMAN)
@@ -200,7 +201,7 @@ class ChatBotAnalytics(APIView):
         chats_data = ChatBotAnalyticsSerializer(chats, many=True).data
         
         return Response({
-            "user_plan": PlanSerializer(user.subscription.plan).data,
+            "user_plan": PlanSerializer(workspace.subscription.plan).data,
             "total_messages_count": user_messages.count(),
             "message_statistics": messages_data,
             "chat_statistics": chats_data,
@@ -245,7 +246,7 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
     filterset_class = MessageFilter
 
     def get_queryset(self):
-        user_chats = Chat.objects.filter(user=self.request.user).values_list('id', flat=True)
+        user_chats = Chat.objects.filter(workspace=request_workspace(self.request)).values_list('id', flat=True)
         latest_per_pair = (
             Message.objects
                 .filter(chat_id__in=user_chats)
@@ -266,7 +267,7 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
         session_id = kwargs.get("session_id")
 
         try:
-            chat = Chat.objects.get(slug=bot_slug, user=request.user)
+            chat = Chat.objects.get(slug=bot_slug, workspace=request_workspace(request))
         except Chat.DoesNotExist:
             raise NotFound("Bot not found.")
         
