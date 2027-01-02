@@ -219,14 +219,21 @@ def stored_chunk_ids(chat_id: str, slug: str) -> set[str]:
         return set(connection.execute(sqlalchemy.text(sql), {"chat_id": chat_id, "slug": slug}).scalars())
 
 
-def swap_chunks(chat_id: str, slug: str, old_version: str, metadata: dict[str, dict]) -> None:
+def is_indexed(chat_id: str, version: str) -> bool:
+    sql = (f"SELECT EXISTS (SELECT FROM {CHUNK_TABLE}"
+           " WHERE chat_id = :chat_id AND langchain_metadata->>'version' = :version)")
+    with get_vector_engine().connect() as connection:
+        return connection.execute(sqlalchemy.text(sql), {"chat_id": chat_id, "version": version}).scalar()
+
+
+def swap_chunks(chat_id: str, slug: str, versions: list[str], metadata: dict[str, dict]) -> None:
     """Make these stored passages the document, in one step: a search sees all of the old ones or all of the new ones."""
     ids = list(metadata)
     with get_vector_engine().begin() as connection:
         connection.execute(sqlalchemy.text(f"""
             DELETE FROM {CHUNK_TABLE} WHERE chat_id = :chat_id AND NOT (langchain_id = ANY(:ids))
-            AND (langchain_metadata->>'resource' = :slug OR langchain_metadata->>'version' = :old_version)
-        """), {"chat_id": chat_id, "slug": slug, "old_version": old_version, "ids": ids})
+            AND (langchain_metadata->>'resource' = :slug OR langchain_metadata->>'version' = ANY(:versions))
+        """), {"chat_id": chat_id, "slug": slug, "versions": versions, "ids": ids})
         # merged, to keep the stored translation
         found = connection.execute(sqlalchemy.text(f"""
             UPDATE {CHUNK_TABLE} SET langchain_metadata = (langchain_metadata::jsonb || new.metadata::jsonb)::json

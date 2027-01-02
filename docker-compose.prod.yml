@@ -46,7 +46,7 @@ services:
   worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
     container_name: adey_celery_worker
-    restart: on-failure
+    restart: unless-stopped
     working_dir: /usr/src/app
     env_file:
       - .production.env
@@ -63,7 +63,7 @@ services:
   knowledge_worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
     container_name: adey_knowledge_worker
-    restart: on-failure
+    restart: unless-stopped
     working_dir: /usr/src/app
     env_file:
       - .production.env
@@ -80,7 +80,7 @@ services:
   analytics_worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
     container_name: adey_analytics_worker
-    restart: on-failure
+    restart: unless-stopped
     working_dir: /usr/src/app
     env_file:
       - .production.env

@@ -9,7 +9,7 @@ from django.db import connection, transaction
 from django.db.models import Q, QuerySet
 from django.utils.timezone import now
 
-from adey_apps.rag.constants import DOCUMENT_BUILD_FAILED, DOCUMENT_TOO_LARGE
+from adey_apps.rag.constants import DOCUMENT_BUILD_FAILED, DOCUMENT_RETRY, DOCUMENT_TOO_LARGE
 from adey_apps.rag.db import delete_document_chunks
 from adey_apps.rag.ingest import NeedsReview, Superseded, UnusableDocument, index_document
 from adey_apps.rag.models import Resource
@@ -34,7 +34,9 @@ def claim() -> Resource | None:
             resource.build_status = Status.BUILDING
             resource.build_attempts += 1
             resource.build_seen = now()
-            resource.save(update_fields=["build_status", "build_attempts", "build_seen"])
+            resource.build_error = ""
+            # the slug too: save() fills in an empty one, which the previous backend may have left
+            resource.save(update_fields=["slug", "build_status", "build_attempts", "build_error", "build_seen"])
     return resource
 
 
@@ -86,7 +88,9 @@ def build_next() -> bool:
             message = DOCUMENT_TOO_LARGE if isinstance(error, SoftTimeLimitExceeded) else DOCUMENT_BUILD_FAILED
             mine.update(build_status=Status.FAILED, build_error=message)
         else:
-            mine.update(build_status=Status.WAITING, build_seen=now())
+            # soon after the first failure, half an hour after the second, to outlast an outage
+            seen = now() + timedelta(minutes=30) * (resource.build_attempts - 1)
+            mine.update(build_status=Status.WAITING, build_error=DOCUMENT_RETRY, build_seen=seen)
     if not Resource.objects.filter(chat=resource.chat_id, slug=resource.slug, is_internal=False).exists():
         delete_document_chunks(str(resource.chat.identifier), resource.slug)
     return True

@@ -57,7 +57,7 @@ For production, use `docker-compose.prod.yml` instead.
 1. An upload or a change saves the document as `waiting` and wakes `knowledge_worker` (`wake_builder` in `adey_apps/rag/knowledge.py`).
 2. The worker claims the oldest waiting document, embeds only new text, then swaps old and new passages in one step (`index_document` in `ingest.py`). Until then the old version answers.
 3. A document that looks internal stops in `review` until its owner decides. A file that can't be used becomes `failed` with a reason.
-4. The worker also looks for waiting documents every minute, so an upload made while the broker was down is not lost. A build without a sign of life for 90 seconds starts again where it stopped, at most 3 times.
+4. The worker also looks for waiting documents every minute, so an upload made while the broker was down is not lost. A build without a sign of life for 90 seconds starts again where it stopped. An error is tried again after about 2 and 32 minutes. After 3 tries the document is `failed`.
 
 ## 🚢 Deployment
 

@@ -1,3 +1,5 @@
+import uuid
+
 import sqlalchemy
 from django.db import migrations, models
 
@@ -21,6 +23,20 @@ def mark_built_documents(apps, schema_editor):
         else:
             # its owner never chose Build, so it must not go live by itself now
             resources.filter(pk=pk).update(build_status="failed", build_error=DOCUMENT_NEVER_BUILT)
+
+
+def fill_empty_slugs(apps, schema_editor):
+    """An Amharic or Arabic name used to give an empty slug, and no request can reach a document without one."""
+    resources = apps.get_model("rag", "Resource").objects.filter(slug="")
+    for pk, chat_id in resources.values_list("pk", "chat__identifier"):
+        slug = uuid.uuid4().hex[:8]
+        resources.filter(pk=pk).update(slug=slug)
+        with get_vector_engine().begin() as connection:
+            connection.execute(sqlalchemy.text(f"""
+                UPDATE {CHUNK_TABLE}
+                SET langchain_metadata = (langchain_metadata::jsonb || jsonb_build_object('resource', CAST(:slug AS text)))::json
+                WHERE chat_id = :chat_id AND langchain_metadata->>'resource' = ''
+            """), {"slug": slug, "chat_id": str(chat_id)})
 
 
 class Migration(migrations.Migration):
@@ -47,4 +63,5 @@ class Migration(migrations.Migration):
             reverse_sql="ALTER TABLE rag_resource " + ", ".join(f"ALTER COLUMN {c} DROP DEFAULT" for c in DEFAULTS),
         ),
         migrations.RunPython(mark_built_documents, reverse_code=migrations.RunPython.noop),
+        migrations.RunPython(fill_empty_slugs, reverse_code=migrations.RunPython.noop),
     ]

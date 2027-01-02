@@ -8,6 +8,7 @@ from jsonschema import validate
 from adey_apps.adey_commons.models import BaseModel
 from adey_apps.rag.skills.base import validate_skill_config
 from adey_apps.rag.constants import STANDARD_GREETING, WIDGET_PREFERENCE_SCHEMA
+from adey_apps.rag.db import is_indexed
 from adey_apps.rag.fields import EncryptedJSONField
 
 # Create your models here.
@@ -72,8 +73,12 @@ class Resource(BaseModel):
             self.slug = slugify(self.name) or uuid4().hex[:8]
         if self.pk and "update_fields" not in kwargs:
             # a build may have gone live since this object was loaded
-            stored = Resource.objects.select_for_update().filter(pk=self.pk)
-            self.live_version = stored.values_list("live_version", flat=True).first()
+            stored = Resource.objects.select_for_update().filter(pk=self.pk).first()
+            if stored:
+                self.live_version = stored.live_version
+                # a build that died right after its swap left its passages in the index, but not its version here
+                if stored.build_attempts and is_indexed(str(self.chat.identifier), str(stored.version)):
+                    self.live_version = stored.version
         replaced = self.document and not self.document._committed
         if replaced:
             self.version = uuid4()

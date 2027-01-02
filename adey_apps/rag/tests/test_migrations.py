@@ -49,6 +49,30 @@ def test_previous_backend_can_still_add_documents(db, chat):
     assert claim().slug == "faq"
 
 
+def test_document_the_previous_backend_left_without_an_address_gets_one(pg_vector_db, chat, resource_factory):
+    resource = resource_factory(chat=chat, name="ዋጋ")
+    Resource.objects.update(slug="")
+    assert claim().slug
+    resource.refresh_from_db()
+    assert resource.slug
+
+
+def test_release_gives_every_document_an_address(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
+    resource = resource_factory(chat=chat, name="ዋጋ", document_type="TXT", document=ContentFile(b"Open", name="f.txt"))
+    Resource.objects.update(slug="")
+    chat_id = str(chat.identifier)
+    rag_db.get_chunk_store().add_documents([Document(page_content="Open", metadata={
+        "chat_id": chat_id, "resource": "", "version": str(resource.version)})], ids=["old::0"])
+
+    import_module("adey_apps.rag.migrations.0043_background_builds").fill_empty_slugs(apps, None)
+
+    resource.refresh_from_db()
+    assert resource.slug
+    assert [c.id for c in hybrid_search(chat_id, "open")] == ["old::0"]
+    rag_db.delete_document_chunks(chat_id, resource.slug)
+    assert hybrid_search(chat_id, "open") == []
+
+
 def test_release_publishes_only_documents_that_were_already_built(pg_vector_db, fake_rag_embeddings, chat, resource_factory):
     built, never = [resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open", name="f.txt")) for _ in range(2)]
     # passages as the previous release stored them

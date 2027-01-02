@@ -278,4 +278,5 @@ DOCUMENT_NO_TEXT = "We found no text customers can see in this file. A scan or p
 DOCUMENT_ALL_HIDDEN = "[internal] is never closed, so all of the text is hidden from customers. Add [/internal] and replace the file."
 DOCUMENT_TOO_LARGE = "This document is too large to process. Split it into smaller files."
 DOCUMENT_BUILD_FAILED = "Something went wrong on our side. Try again in a few minutes."
+DOCUMENT_RETRY = "Something went wrong on our side. We will try again within the hour."
 DOCUMENT_NEVER_BUILT = "This document was added but never built. Try again to use it in answers."

@@ -111,12 +111,16 @@ class _JsonObject(dict):
 
 def find_internal_hint(resource: Resource, docs: list[Document]) -> str:
     """The first phrase suggesting customers should not see this document, or an empty string."""
-    if any(d.metadata.get("unclosed_internal") for d in docs):
-        return UNCLOSED_MARKER
     match = _INTERNAL_TITLE.search(resource.name) or _LOOKS_INTERNAL.search(resource.name)
     if not match:
         match = _LOOKS_INTERNAL.search("\n".join(d.page_content for d in docs))
-    return " ".join(match[0].split())[:100] if match else ""
+    if match:
+        return " ".join(match[0].split())[:100]
+    return UNCLOSED_MARKER if _has_unclosed_marker(docs) else ""
+
+
+def _has_unclosed_marker(docs: list[Document]) -> bool:
+    return any(d.metadata.get("unclosed_internal") for d in docs)
 
 
 class UnusableDocument(Exception):
@@ -217,12 +221,15 @@ def _split_markdown_tables(text: str) -> list[str | tuple[str, list[str]]]:
 
 def _csv_table(text: str) -> tuple[str, list[str]]:
     records = []
-    for record in csv.reader(io.StringIO(text, newline="")):
-        if not record:
-            continue
-        out = io.StringIO()
-        csv.writer(out, lineterminator="").writerow(record)
-        records.append(out.getvalue())
+    try:
+        for record in csv.reader(io.StringIO(text, newline="")):
+            if not record:
+                continue
+            out = io.StringIO()
+            csv.writer(out, lineterminator="").writerow(record)
+            records.append(out.getvalue())
+    except csv.Error as error:
+        raise UnusableDocument(DOCUMENT_UNREADABLE) from error
     return (records[0], records[1:]) if records else ("", [])
 
 
@@ -288,7 +295,7 @@ def index_document(resource: Resource, report: Callable[[int], None] = lambda pe
 
     chunks = {c.metadata["chunk_id"]: c for c in split_documents(docs)}
     if not chunks:
-        raise UnusableDocument(DOCUMENT_ALL_HIDDEN if hint == UNCLOSED_MARKER else DOCUMENT_NO_TEXT)
+        raise UnusableDocument(DOCUMENT_ALL_HIDDEN if _has_unclosed_marker(docs) else DOCUMENT_NO_TEXT)
     report(0)
     chat_id = str(resource.chat.identifier)
     stored = stored_chunk_ids(chat_id, resource.slug)
@@ -311,7 +318,7 @@ def _go_live(resource: Resource, passages: dict[str, dict]) -> None:
         ).first()
         if current is None:
             raise Superseded
-        swap_chunks(str(resource.chat.identifier), resource.slug, str(current.live_version), passages)
+        swap_chunks(str(resource.chat.identifier), resource.slug, [str(current.live_version), str(current.version)], passages)
         if current.previous_live:
             # answers from the old version must not come back through the conversation history
             Chat.objects.filter(pk=resource.chat_id).update(updated=Now())
@@ -322,9 +329,8 @@ def _go_live(resource: Resource, passages: dict[str, dict]) -> None:
 
 def index_chat(chat: Chat) -> int:
     """Build every public document now, in this process. One that fails doesn't stop the others."""
-    total, failure, slugs = 0, None, []
+    total, failure = 0, None
     for resource in chat.resource_set.filter(is_internal=False):
-        slugs.append(resource.slug)
         try:
             total += index_document(resource)
         except NeedsReview:
@@ -333,5 +339,7 @@ def index_chat(chat: Chat) -> int:
             failure = failure or error
     if failure:
         raise failure
-    delete_other_documents(str(chat.identifier), slugs)
+    # read again: a document may have gone live in the meantime
+    public = chat.resource_set.filter(is_internal=False).values_list("slug", flat=True)
+    delete_other_documents(str(chat.identifier), list(public))
     return total

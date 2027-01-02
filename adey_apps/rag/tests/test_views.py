@@ -7,11 +7,13 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from adey_apps.rag import db as rag_db
 from adey_apps.rag.constants import DOCUMENT_ALL_HIDDEN, DOCUMENT_UNREADABLE, PERSON_AWAY, STANDARD_GREETING
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.limits import receive_question
 from adey_apps.rag.knowledge import build_next
 from adey_apps.rag.models import Chat, HumanHandOff, Message, Resource
+from adey_apps.rag.passes import recent_history
 from adey_apps.rag.person_request import request_person
 from adey_apps.rag.retrieval import hybrid_search
 from adey_apps.rag.views import ChatUpdateAPIView
@@ -135,7 +137,7 @@ def test_unreadable_upload_is_accepted_and_fails_in_the_background(chat, logged_
     assert (listed["build_status"], listed["build_error"]) == ("failed", DOCUMENT_UNREADABLE)
 
 
-def test_failed_document_can_be_tried_again_by_its_workspace_only(chat, logged_in_client, resource_factory, chat_factory, wake):
+def test_failed_document_can_be_tried_again_by_its_workspace_only(pg_vector_db, chat, logged_in_client, resource_factory, chat_factory, wake):
     mine, other = resource_factory(chat=chat), resource_factory(chat=chat_factory())
     Resource.objects.update(build_status="failed", build_error="Broken.", build_attempts=3, internal_hint="staff only")
     for resource, code in [(mine, 200), (other, 404)]:
@@ -183,6 +185,28 @@ def test_replacing_the_file_keeps_the_internal_flag(pg_vector_db, method, intern
     assert internal_resource.is_internal is True
     assert internal_resource.internal_hint == ""
     assert internal_resource.version != version
+
+
+def test_marking_internal_removes_the_passages(pg_vector_db, fake_rag_embeddings, chat, logged_in_client, resource_factory, wake):
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Margin 40%.", name="f.txt"))
+    build_next()
+    assert _edit(logged_in_client, "patch", resource, {"is_internal": "true"}).status_code == 200
+    resource.refresh_from_db()
+    assert (resource.live_version, resource.build_status) == (None, "waiting")
+    assert rag_db.stored_chunk_ids(str(chat.identifier), resource.slug) == set()
+    wake.reset_mock()
+    assert _edit(logged_in_client, "patch", resource, {"is_internal": "false"}).status_code == 200
+    wake.assert_called_once()
+    build_next()
+    assert len(hybrid_search(str(chat.identifier), "margin")) == 1
+
+
+def test_deleted_text_does_not_return_through_the_conversation(pg_vector_db, chat, logged_in_client, resource_factory):
+    resource = resource_factory(chat=chat)
+    Message.objects.create(chat=chat, session_id="s", message="Margin is 40%.", message_type="AI")
+    assert len(recent_history(chat, "s")) == 1
+    assert logged_in_client.delete(reverse("resource-detail", args=[chat.slug, resource.slug])).status_code == 204
+    assert recent_history(chat, "s") == []
 
 
 def test_other_users_cannot_change_the_internal_flag(internal_resource, client, user_factory):

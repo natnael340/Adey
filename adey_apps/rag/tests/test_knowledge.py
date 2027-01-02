@@ -7,15 +7,18 @@ import sqlalchemy
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core.files.base import ContentFile
 from django.db import connection
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils.timezone import now
+from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from pypdf import PdfWriter
+from rest_framework_simplejwt.tokens import AccessToken
 
 from adey_apps.rag import db as rag_db
 from adey_apps.rag import ingest, knowledge
 from adey_apps.rag.constants import (
-    DOCUMENT_BUILD_FAILED, DOCUMENT_LOCKED, DOCUMENT_NO_TEXT, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE
+    DOCUMENT_BUILD_FAILED, DOCUMENT_LOCKED, DOCUMENT_NO_TEXT, DOCUMENT_RETRY, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE
 )
 from adey_apps.rag.knowledge import build_next, claim
 from adey_apps.rag.models import Message, Resource
@@ -281,7 +284,7 @@ def test_replacement_that_looks_internal_waits_while_the_old_version_answers(emb
 def test_gives_up_after_three_tries(embedded, add, mocker, failure, message):
     resource = add("Open 9-5")
     mocker.patch("adey_apps.rag.ingest.stage_chunks", side_effect=failure)
-    for expected in [("waiting", ""), ("waiting", ""), ("failed", message)]:
+    for expected in [("waiting", DOCUMENT_RETRY)] * 2 + [("failed", message)]:
         assert build_next()
         assert state(resource) == expected
         assert build_next() is False  # not again right away
@@ -293,7 +296,7 @@ def test_time_limit_while_reading_is_not_an_unreadable_file(embedded, add, mocke
     resource = add("Open 9-5")
     mocker.patch("adey_apps.rag.ingest._read_document", side_effect=SoftTimeLimitExceeded())
     build_next()
-    assert state(resource) == ("waiting", "")
+    assert state(resource) == ("waiting", DOCUMENT_RETRY)
 
 
 def test_document_that_kills_every_worker_fails(embedded, add):
@@ -327,3 +330,121 @@ def test_text_postgres_cannot_store_is_dropped(embedded, chat, add):
     build_next()
     assert state(resource) == ("live", "")
     assert answers(chat) == ["Open 9-5"]
+
+
+def test_confidential_text_before_an_unclosed_marker_waits_for_review(embedded, chat, add):
+    resource = add("STRICTLY CONFIDENTIAL. Anna earns 5000.\n[internal] more", name="Payroll 2026")
+    build_next()
+    assert state(resource) == ("review", "")
+    assert answers(chat) == [] and embedded == []
+
+
+def test_tries_are_spread_over_half_an_hour(embedded, add, mocker):
+    resource = add("Open 9-5")
+    mocker.patch("adey_apps.rag.ingest.stage_chunks", side_effect=RuntimeError("openai down"))
+    for minutes in (2, 32):
+        assert build_next()
+        assert state(resource) == ("waiting", DOCUMENT_RETRY)
+        due = resource.build_seen + knowledge.RETRY_AFTER
+        assert timedelta(minutes=minutes - 1) < due - now() <= timedelta(minutes=minutes)
+        forget_last_try()
+    assert build_next()
+    assert state(resource) == ("failed", DOCUMENT_BUILD_FAILED)
+
+
+@pytest.mark.parametrize("internal, left", [(False, ["Open 8-4"]), (True, [])])
+def test_change_after_a_crash_right_after_the_swap(embedded, chat, add, mocker, internal, left):
+    resource = add("Open 9-5")
+    build_next()
+    replace(resource, "Open 8-4")
+    real = ingest.swap_chunks
+
+    def crash(*args):
+        real(*args)
+        raise SystemExit
+
+    mocker.patch("adey_apps.rag.ingest.swap_chunks", side_effect=crash)
+    with pytest.raises(SystemExit):
+        build_next()
+    replace(resource, " ")
+    if internal:
+        resource.refresh_from_db()
+        resource.is_internal = True
+        resource.save()
+    assert answers(chat) == left
+    resource.refresh_from_db()
+    assert resource.previous_live is not internal
+    assert not internal or resource.live_version is None
+
+
+@pytest.mark.parametrize("change", ["replace", "rename"])
+def test_accepting_one_version_does_not_accept_the_next(embedded, chat, add, client, change):
+    resource = add("Staff only: gate 1", name="Plan")
+    build_next()
+    client.force_login(chat.user)
+    headers = {"HTTP_AUTHORIZATION": f"Bearer {AccessToken.for_user(chat.user)}"}
+    url = reverse("resource-detail", args=[chat.slug, resource.slug])
+    client.post(url + "build/", **headers)
+    build_next()
+    assert state(resource)[0] == "live"
+    if change == "replace":
+        replace(resource, "Staff only: gate 2")
+    else:
+        assert client.patch(url, {"name": "Payroll"}, content_type="application/json", **headers).status_code == 200
+    build_next()
+    assert state(resource)[0] == "review"
+    assert answers(chat) == ["Staff only: gate 1"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: replace(r, "Open 7-3"), lambda r: Resource.objects.filter(pk=r.pk).update(is_internal=True),
+])
+def test_change_just_before_going_live_wins(embedded, chat, add, mocker, change):
+    """After the last progress update, so only the check under the lock can notice."""
+    resource = add("Open 9-5")
+    real = ingest._go_live
+    mocker.patch("adey_apps.rag.ingest._go_live", side_effect=lambda *a: (change(resource), real(*a)))
+    assert build_next()
+    resource.refresh_from_db()
+    assert resource.live_version is None and resource.build_status != "live"
+    assert answers(chat) == []
+
+
+def test_two_workers_never_claim_the_same_document(pg_vector_db, add):
+    first, second = add("a"), add("b")
+    claimed = []
+
+    def other_worker():
+        try:
+            claimed.append(claim())
+        finally:
+            connection.close()
+
+    with transaction.atomic():
+        Resource.objects.select_for_update().get(pk=first.pk)
+        thread = threading.Thread(target=other_worker)
+        thread.start()
+        thread.join(timeout=5)
+        assert claimed == [second]
+
+
+def test_broken_csv_is_an_unreadable_file(embedded, add):
+    resource = add('code,note\nkb1,"never closed\n' + "kb2,x\n" * 30000, document_type="CSV")
+    build_next()
+    assert state(resource) == ("failed", DOCUMENT_UNREADABLE)
+
+
+def test_reindex_keeps_a_document_that_went_live_meanwhile(embedded, chat, add, mocker):
+    add("Open 9-5")
+    during_staging(mocker, lambda: (add("Price 5"), ingest.index_document(Resource.objects.latest("pk"))))
+    ingest.index_chat(chat)
+    assert answers(chat) == ["Open 9-5", "Price 5"]
+
+
+def test_passages_of_the_same_version_under_an_old_address_are_replaced(embedded, chat, add):
+    """The previous backend stores an Amharic name's passages under an empty slug."""
+    resource = add("Open 9-5")
+    rag_db.get_chunk_store().add_documents([Document(page_content="Old\n\nOpen 9-5", metadata={
+        "chat_id": str(chat.identifier), "resource": "", "version": str(resource.version)})], ids=["old::0"])
+    build_next()
+    assert answers(chat) == ["Open 9-5"] and stored() == 1
