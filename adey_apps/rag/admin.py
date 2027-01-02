@@ -13,7 +13,7 @@ class ResourceAdmin(admin.ModelAdmin):
 
 @admin.register(Chat)
 class ChatAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "assistant_name", "user", "identifier")
+    list_display = ("name", "slug", "assistant_name", "workspace", "identifier")
 
 
 @admin.register(Message)

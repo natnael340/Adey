@@ -15,6 +15,7 @@ import os
 import environ
 from django.core.exceptions import ImproperlyConfigured
 from datetime import timedelta
+from corsheaders.defaults import default_headers
 
 env = environ.Env()
 
@@ -225,6 +226,7 @@ FRONTEND_PASSWORD_RESET_PATH = env.str("FRONTEND_PASSWORD_RESET_PATH", "/auth/pa
 FRONTEND_EMAIL_VERIFICATION_PATH = env.str("FRONTEND_EMAIL_VERIFICATION_PATH", "")
 
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_headers, "x-workspace")
 
 # Internationalization
 # https://docs.djangoproject.com/en/4.2/topics/i18n/

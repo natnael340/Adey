@@ -65,6 +65,7 @@ def test_chat_create_serializer_create_chat_instance_for_correct_data(rf, user):
     assert instance.business_name == CHAT_DATA["business_name"]
     assert instance.business_description == CHAT_DATA["business_description"]
     assert all(character.name in CHAT_DATA["assistant_characters"] for character in instance.assistant_characters.all())
+    assert (instance.workspace, instance.user) == (user.workspaces.get(), user)
     
 
 @pytest.mark.parametrize("picture", [{"assistant_picture_data": ""}, {}])

@@ -12,7 +12,7 @@ class AssistantCharacterFactory(factory.django.DjangoModelFactory):
 class ChatFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Chat
-        django_get_or_create = ("slug", "user")
+        django_get_or_create = ("slug", "workspace")
     
     name = factory.Sequence(lambda i: f"Customer Support {i}")
     slug = factory.Sequence(lambda i: f"customer-support-{i}")
@@ -21,6 +21,7 @@ class ChatFactory(factory.django.DjangoModelFactory):
     assistant_name = factory.Faker("name")
     assistant_picture = factory.django.ImageField()
     user = factory.SubFactory("adey_apps.users.factories.UserFactory")
+    workspace = factory.LazyAttribute(lambda o: o.user.workspaces.first())
 
     @factory.post_generation
     def assistant_characters(obj, create, extracted, **kwargs):

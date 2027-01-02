@@ -16,6 +16,7 @@ from adey_apps.rag.ingest import find_internal_hint, load_resource
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.models import Chat, ChatSkill, Resource, Message, AssistantCharacter, MessageTypeChoices, WidgetPreference, HumanHandOff
 from adey_apps.adey_commons.serializers import ManyToManyListField, SessionDefault, BotDefault
+from adey_apps.users.workspaces import request_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -67,10 +68,6 @@ class ChatSerializer(serializers.ModelSerializer):
     
     def get_conversations(self, instance):
         return instance.message_set.count()
-    
-    def validate(self, attrs):
-        attrs['user'] = self.context.get('request').user
-        return super().validate(attrs)
 
 
 
@@ -118,7 +115,9 @@ class ChatCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
 
-        validated_data['user'] = self.context.get('request').user
+        request = self.context.get('request')
+        validated_data['workspace'] = request_workspace(request)
+        validated_data['user'] = request.user
         picture = validated_data.pop("assistant_picture_data", None)
         if picture:
             file_format, data = picture.split(";base64,")
