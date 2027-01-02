@@ -24,6 +24,8 @@ export type WidgetSettingsType = {
   intro_text: string;
   widget_language: string;
   widget_position: string;
+  reply_languages: string[];
+  greetings: Record<string, string>;
 };
 
 export type ChatDetailType = {

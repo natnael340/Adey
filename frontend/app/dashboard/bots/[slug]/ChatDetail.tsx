@@ -51,6 +51,9 @@ const ChatDetail = () => {
       intro_text: data.intro_text,
       widget_language: data.widget_language,
       widget_position: data.widget_position,
+      // missing while a new release replaces the old API
+      reply_languages: data.reply_languages ?? [],
+      greetings: data.greetings ?? {},
     };
     setChatForm(form);
   };
