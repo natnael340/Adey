@@ -404,7 +404,9 @@ def test_change_just_before_going_live_wins(embedded, chat, add, mocker, change)
     resource = add("Open 9-5")
     real = ingest._go_live
     mocker.patch("adey_apps.rag.ingest._go_live", side_effect=lambda *a: (change(resource), real(*a)))
+    swap = mocker.patch("adey_apps.rag.ingest.swap_chunks")
     assert build_next()
+    swap.assert_not_called()
     resource.refresh_from_db()
     assert resource.live_version is None and resource.build_status != "live"
     assert answers(chat) == []
