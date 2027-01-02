@@ -28,15 +28,15 @@ def mark_built_documents(apps, schema_editor):
 def fill_empty_slugs(apps, schema_editor):
     """An Amharic or Arabic name used to give an empty slug, and no request can reach a document without one."""
     resources = apps.get_model("rag", "Resource").objects.filter(slug="")
-    for pk, chat_id in resources.values_list("pk", "chat__identifier"):
+    for pk, chat_id, version in resources.values_list("pk", "chat__identifier", "version"):
         slug = uuid.uuid4().hex[:8]
         resources.filter(pk=pk).update(slug=slug)
         with get_vector_engine().begin() as connection:
             connection.execute(sqlalchemy.text(f"""
                 UPDATE {CHUNK_TABLE}
                 SET langchain_metadata = (langchain_metadata::jsonb || jsonb_build_object('resource', CAST(:slug AS text)))::json
-                WHERE chat_id = :chat_id AND langchain_metadata->>'resource' = ''
-            """), {"slug": slug, "chat_id": str(chat_id)})
+                WHERE chat_id = :chat_id AND langchain_metadata->>'version' = :version
+            """), {"slug": slug, "chat_id": str(chat_id), "version": str(version)})
 
 
 class Migration(migrations.Migration):

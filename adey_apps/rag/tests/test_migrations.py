@@ -64,7 +64,11 @@ def test_release_gives_every_document_an_address(pg_vector_db, fake_rag_embeddin
     rag_db.get_chunk_store().add_documents([Document(page_content="Open", metadata={
         "chat_id": chat_id, "resource": "", "version": str(resource.version)})], ids=["old::0"])
 
-    import_module("adey_apps.rag.migrations.0043_background_builds").fill_empty_slugs(apps, None)
+    fill = import_module("adey_apps.rag.migrations.0043_background_builds").fill_empty_slugs
+    fill(apps, None)
+    # a migration that failed later: the passages are changed, the document is not
+    Resource.objects.update(slug="")
+    fill(apps, None)
 
     resource.refresh_from_db()
     assert resource.slug

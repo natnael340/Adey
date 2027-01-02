@@ -9,7 +9,7 @@ from django.db import connection, transaction
 from django.db.models import Q, QuerySet
 from django.utils.timezone import now
 
-from adey_apps.rag.constants import DOCUMENT_BUILD_FAILED, DOCUMENT_RETRY, DOCUMENT_TOO_LARGE
+from adey_apps.rag.constants import DOCUMENT_BUILD_FAILED, DOCUMENT_RETRY, DOCUMENT_UNFINISHED
 from adey_apps.rag.db import delete_document_chunks
 from adey_apps.rag.ingest import NeedsReview, Superseded, UnusableDocument, index_document
 from adey_apps.rag.models import Resource
@@ -26,8 +26,8 @@ def claim() -> Resource | None:
     """The oldest document that waits for a build, or whose build died."""
     late = Q(build_seen__isnull=True) | Q(build_seen__lt=now() - RETRY_AFTER)
     waiting = Resource.objects.filter(late, is_internal=False, build_status__in=[Status.WAITING, Status.BUILDING])
-    # a build that died this often, without an error, most likely ran out of memory
-    waiting.filter(build_attempts__gte=MAX_ATTEMPTS).update(build_status=Status.FAILED, build_error=DOCUMENT_TOO_LARGE)
+    # died without an error: out of memory, or cut off by a deploy
+    waiting.filter(build_attempts__gte=MAX_ATTEMPTS).update(build_status=Status.FAILED, build_error=DOCUMENT_UNFINISHED)
     with transaction.atomic():
         resource = waiting.select_related("chat").select_for_update(skip_locked=True, of=("self",)).order_by("pk").first()
         if resource:
@@ -85,13 +85,15 @@ def build_next() -> bool:
     except Exception as error:
         logger.exception("could not build resource=%s", resource.pk)
         if resource.build_attempts >= MAX_ATTEMPTS:
-            message = DOCUMENT_TOO_LARGE if isinstance(error, SoftTimeLimitExceeded) else DOCUMENT_BUILD_FAILED
+            message = DOCUMENT_UNFINISHED if isinstance(error, SoftTimeLimitExceeded) else DOCUMENT_BUILD_FAILED
             mine.update(build_status=Status.FAILED, build_error=message)
         else:
             # soon after the first failure, half an hour after the second, to outlast an outage
             seen = now() + timedelta(minutes=30) * (resource.build_attempts - 1)
             mine.update(build_status=Status.WAITING, build_error=DOCUMENT_RETRY, build_seen=seen)
-    if not Resource.objects.filter(chat=resource.chat_id, slug=resource.slug, is_internal=False).exists():
+    # by pk too: its slug may have changed, and its live passages still carry the old one
+    same = Q(pk=resource.pk) | Q(slug=resource.slug)
+    if not Resource.objects.filter(same, chat=resource.chat_id, is_internal=False).exists():
         delete_document_chunks(str(resource.chat.identifier), resource.slug)
     return True
 

@@ -1,12 +1,12 @@
 import io
 import threading
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 import sqlalchemy
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core.files.base import ContentFile
-from django.db import connection
 from django.db import connection, transaction
 from django.urls import reverse
 from django.utils.timezone import now
@@ -18,7 +18,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from adey_apps.rag import db as rag_db
 from adey_apps.rag import ingest, knowledge
 from adey_apps.rag.constants import (
-    DOCUMENT_BUILD_FAILED, DOCUMENT_LOCKED, DOCUMENT_NO_TEXT, DOCUMENT_RETRY, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE
+    DOCUMENT_BUILD_FAILED, DOCUMENT_LOCKED, DOCUMENT_NO_TEXT, DOCUMENT_RETRY, DOCUMENT_UNFINISHED, DOCUMENT_UNREADABLE
 )
 from adey_apps.rag.knowledge import build_next, claim
 from adey_apps.rag.models import Message, Resource
@@ -279,7 +279,7 @@ def test_replacement_that_looks_internal_waits_while_the_old_version_answers(emb
 
 
 @pytest.mark.parametrize("failure, message", [
-    (RuntimeError("openai down"), DOCUMENT_BUILD_FAILED), (SoftTimeLimitExceeded(), DOCUMENT_TOO_LARGE),
+    (RuntimeError("openai down"), DOCUMENT_BUILD_FAILED), (SoftTimeLimitExceeded(), DOCUMENT_UNFINISHED),
 ])
 def test_gives_up_after_three_tries(embedded, add, mocker, failure, message):
     resource = add("Open 9-5")
@@ -305,7 +305,7 @@ def test_document_that_kills_every_worker_fails(embedded, add):
         assert claim() == resource
         forget_last_try()
     assert claim() is None
-    assert state(resource) == ("failed", DOCUMENT_TOO_LARGE)
+    assert state(resource) == ("failed", DOCUMENT_UNFINISHED)
 
 
 def test_heartbeat_keeps_a_slow_build_from_being_taken_over(embedded, add, mocker):
@@ -410,6 +410,15 @@ def test_change_just_before_going_live_wins(embedded, chat, add, mocker, change)
     resource.refresh_from_db()
     assert resource.live_version is None and resource.build_status != "live"
     assert answers(chat) == []
+
+
+def test_new_slug_during_a_build_keeps_the_live_passages(embedded, chat, add, mocker):
+    resource = add("Open 9-5")
+    build_next()
+    replace(resource, "Open 8-4")
+    during_staging(mocker, lambda: Resource.objects.update(slug="moved", version=uuid4()))
+    build_next()
+    assert answers(chat) == ["Open 9-5"]
 
 
 def test_two_workers_never_claim_the_same_document(pg_vector_db, add):
