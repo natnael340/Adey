@@ -68,6 +68,8 @@ Pushes to `main` also run `answer-quality` before the deploy, but only when some
 
 To run it yourself: `python manage.py create_eval_bots <your-user-email>`, then the `eval_rag` commands it prints, or `python manage.py eval_search` for search. Each run adds its numbers to `adey_apps/rag/evals/results.jsonl`. Runs on the `eval-…` bots can't be compared with the older `customer-support` and `adey-customer-support` lines, which used hand-made bots.
 
+**After the first deploy with English translations for Amharic search**, run `python manage.py reindex_chats` if any bot has Amharic documents. Do it only when the old backend and worker have stopped: a build by the old code stores no translations.
+
 **Rollback:** re-run the `deploy` job of an older successful run in GitHub Actions, or run `./devops/scripts/deploy.sh <old-sha>` on the server.
 
 The production compose file no longer includes an in-compose `db` service. Configure an external database before deploying, with `DATABASE_URL` and `PG_VECTOR_DB_URL` set in `.production.env`.

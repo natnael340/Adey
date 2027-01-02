@@ -231,6 +231,7 @@ def split_documents(docs: list[Document]) -> list[Document]:
 
 def add_english(chat_id: str, chunks: list[Document]) -> None:
     """Translate the passages the embedding model can't read, reusing translations of unchanged ones."""
+    # shortcut: a build runs inside the web request (300 s at most), so very large Amharic bots need it moved to the background
     foreign = [c for c in chunks if needs_english(c.page_content)]
     if not foreign:
         return
