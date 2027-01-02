@@ -4,7 +4,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from adey_apps.rag.constants import PERSON_AVAILABLE, PERSON_AWAY, PERSON_CONTACT_SAVED
+from adey_apps.rag.constants import NOBODY_YET, PERSON_CONTACT_SAVED
 from adey_apps.rag.delivery import reclaim
 from adey_apps.rag.handoff import is_handed_off, post_to_customer, push_message
 from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest, PersonRequestReason
@@ -113,8 +113,8 @@ def _pass_to_team(question: Message) -> Message:
             .order_by("-id").values_list("message", flat=True).first()
         )
         if waiting.contact:
-            reply = PERSON_CONTACT_SAVED
-        elif last and last.endswith((PERSON_AVAILABLE, PERSON_AWAY)):
+            reply = PERSON_CONTACT_SAVED[chat.session_language(session_id)]
+        elif last and last.endswith(NOBODY_YET):
             return question
         if last == reply:
             return question

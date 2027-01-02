@@ -77,6 +77,7 @@ class ChatSerializer(serializers.ModelSerializer):
 class ChatCreateSerializer(serializers.ModelSerializer):
     assistant_picture_data = serializers.CharField(write_only=True, required=False, allow_blank=True)
     assistant_characters = ManyToManyListField(child=serializers.CharField(), bf_name="name")
+    greetings = serializers.DictField(child=serializers.CharField(allow_blank=True), required=False)
 
     class Meta:
         model = Chat
@@ -94,7 +95,15 @@ class ChatCreateSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
+
+    def validate_greetings(self, value: dict):
+        unknown = value.keys() - set(Chat.WidgetLanguageChoices.values)
+        if unknown:
+            raise serializers.ValidationError(f"Unknown language: {', '.join(sorted(unknown))}.")
+        return value
 
     def validate_assistant_picture_data(self, value: str):
         if value and value.startswith("data:image/"):
@@ -369,6 +378,8 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
         read_only_fields = (
             'identifier', 
@@ -387,6 +398,8 @@ class ChatDetailSerializer(serializers.ModelSerializer):
             "intro_text",
             "widget_language",
             "widget_position",
+            "reply_languages",
+            "greetings",
         )
 
     def get_assistant_picture_url(self, instance):
@@ -410,14 +423,23 @@ class ChatBotSerializer(serializers.Serializer):
     allowed_urls = serializers.ListField(read_only=True)
     unread_messages_count = serializers.SerializerMethodField(read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
-    intro_text = serializers.CharField(read_only=True)
+    intro_text = serializers.SerializerMethodField(read_only=True)
     language = serializers.CharField(source="widget_language", read_only=True)
     position = serializers.CharField(source="widget_position", read_only=True)
+    languages = serializers.ListField(read_only=True)
+    greetings = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Chat
-        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position")
+        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position", "languages", "greetings")
         read_only_fields = fields
+
+    def get_intro_text(self, obj):
+        return obj.greeting(obj.widget_language)
+
+    def get_greetings(self, obj):
+        # English too: the widget falls back to it when the site's language tag is unusable
+        return {language: obj.greeting(language) for language in {*obj.languages, "en"}}
 
     def get_messages(self, obj):
         messages = obj.message_set.filter(session_id=self.context["session_id"]).order_by("created")

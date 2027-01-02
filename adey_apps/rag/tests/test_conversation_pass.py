@@ -43,13 +43,26 @@ def test_unanswered_adds_note_and_stays_refused(chat):
 
 def test_llm_error_falls_back(chat):
     assert ConversationPass(chat, llm=FailingLLM()).run("hello", "s", []) == PassResult(
-        CONVERSATION_FALLBACK.format(company_name=chat.business_name)
+        CONVERSATION_FALLBACK["en"].format(company_name=chat.business_name)
     )
     assert ConversationPass(chat, unanswered=True, llm=FailingLLM()).run("cars?", "s", []) == PassResult(
-        RAG_REFUSAL.format(company_name=chat.business_name), refused=True
+        RAG_REFUSAL["en"].format(company_name=chat.business_name), refused=True
     )
 
 
 def test_blank_reply_falls_back(chat):
     result = ConversationPass(chat, llm=ScriptedLLM("  ")).run("hello", "s", [])
-    assert result == PassResult(CONVERSATION_FALLBACK.format(company_name=chat.business_name))
+    assert result == PassResult(CONVERSATION_FALLBACK["en"].format(company_name=chat.business_name))
+
+
+def test_replies_in_the_given_language(chat):
+    llm = ScriptedLLM("Cześć!")
+    ConversationPass(chat, llm=llm, language="pl").run("hej", "s", [])
+    assert "Reply in Polish" in system_prompt(llm)
+
+
+def test_fallbacks_use_the_given_language(chat):
+    refused = ConversationPass(chat, unanswered=True, llm=FailingLLM(), language="pl").run("auta?", "s", [])
+    assert refused.answer == RAG_REFUSAL["pl"].format(company_name=chat.business_name)
+    greeted = ConversationPass(chat, llm=FailingLLM(), language="pl").run("hej", "s", [])
+    assert greeted.answer == CONVERSATION_FALLBACK["pl"].format(company_name=chat.business_name)

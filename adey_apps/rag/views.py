@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from django_filters import rest_framework as filters
 
+from adey_apps.rag.constants import ASSISTANT_BACK, PERSON_JOINED
 from adey_apps.rag.filters import MessageFilter
 from adey_apps.rag.skills.base import SkillRegistry, validate_skill_config
 from adey_apps.rag.serializers import (
@@ -301,7 +302,8 @@ class HumanHandOffViewSet(ChatMixin, CreateModelMixin, GenericViewSet):
         self.perform_create(serializer)
         is_handoff = serializer.instance.is_handoff
         if is_handoff != was_handed_off:
-            notice = "A team member has joined the chat." if is_handoff else f"{chat.assistant_name} is back to help you."
+            notice = (PERSON_JOINED if is_handoff else ASSISTANT_BACK)[chat.session_language(session_id)]
+            notice = notice.format(assistant_name=chat.assistant_name)
             push_handoff(chat, session_id, is_handoff)
             post_to_customer(chat, session_id, notice, MessageTypeChoices.SYSTEM)
         headers = self.get_success_headers(serializer.data)

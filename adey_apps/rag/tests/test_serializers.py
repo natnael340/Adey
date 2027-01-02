@@ -24,6 +24,8 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "intro_text",
     "widget_language",
     "widget_position",
+    "reply_languages",
+    "greetings",
 ]
 
 RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint')
@@ -219,3 +221,22 @@ def test_chat_create_serializer_rejects_unknown_widget_settings(rf, user):
 
 def test_bot_page_from_before_the_release_still_gets_a_tools_list(chat):
     assert ChatDetailSerializer(chat).data["tools"] == []
+
+
+@pytest.mark.parametrize("field, value, valid", [
+    ("reply_languages", ["pl", "am"], True),
+    ("reply_languages", [], True),
+    ("reply_languages", ["xx"], False),
+    ("greetings", {"pl": "Cześć!", "am": ""}, True),
+    ("greetings", {"xx": "Hi"}, False),
+    ("greetings", {"pl": ["Hi"]}, False),
+])
+def test_language_settings_are_checked(rf, user, field, value, valid):
+    request = rf.get("/")
+    request.user = user
+    serializer = ChatCreateSerializer(data=CHAT_DATA | {field: value}, context={"request": request})
+    assert serializer.is_valid() is valid
+    if valid:
+        assert ChatDetailSerializer(serializer.save()).data[field] == value
+    else:
+        assert set(serializer.errors) == {field}

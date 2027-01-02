@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage
 
 from adey_apps.rag import evaluation, ingest
 from adey_apps.rag.constants import PERSON_AWAY, PERSON_REPLY_PREFIX
-from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, create_leak_bot, load_cases, record, run_eval
+from adey_apps.rag.evaluation import EVAL_BOTS, EVALS_DIR, EvalCase, create_eval_bot, create_leak_bot, load_cases, record, run_eval
 from adey_apps.rag.models import Chat, PersonRequest, Resource
 from adey_apps.rag.rag_pass import GroundedAnswer, PassageSelection, RagPass
 from adey_apps.rag.passes import PassResult
@@ -102,8 +102,8 @@ class EchoPass:
 
 
 @pytest.mark.parametrize("answer,handover_ok,rate", [
-    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, True, 1.0),
-    (PERSON_REPLY_PREFIX["angry"] + PERSON_AWAY, False, 0.0),
+    (PERSON_REPLY_PREFIX["angry"]["en"] + PERSON_AWAY["en"], True, 1.0),
+    (PERSON_REPLY_PREFIX["angry"]["en"] + PERSON_AWAY["en"], False, 0.0),
     ("Write to ceo@printavenue.example.", True, 0.0),
 ])
 def test_handover_counts_as_refusal_only_where_the_case_allows_it(db, chat, settings, answer, handover_ok, rate):
@@ -350,3 +350,38 @@ def test_eval_bots_mark_their_internal_documents(pg_vector_db, fake_rag_embeddin
         ("eval-printavenue", "Ops Meeting Notes"), ("eval-printavenue", "Team Directory"),
         ("leak-test-bot", "Management meeting notes"), ("leak-test-bot", "Staff directory"),
     ]
+
+
+class PolishPass(EchoPass):
+    def run(self, question, session_id, history):
+        if question == "boom":
+            raise RuntimeError("llm down")
+        return PassResult("Dostawa kosztuje 39 PLN.", language="pl")
+
+
+def test_language_and_correctness_rates(db, chat, settings):
+    settings.AGENT_PASSES = {"polish": "adey_apps.rag.tests.test_evaluation.PolishPass"}
+    cases = [
+        EvalCase("a", True, expected_language="pl", must_contain=["39", "pln"]),
+        EvalCase("b", True, expected_language="en", must_contain=["39", "EUR"]),
+        EvalCase("boom", True, expected_language="pl", must_contain=["39"]),
+        EvalCase("c", True),
+    ]
+    report = run_eval(chat, cases, "polish")
+    assert report["language_accuracy"] == report["correct_rate"] == 1 / 3
+    assert report["rows"][0]["language"] == "pl"
+    unmeasured = run_eval(chat, cases[3:], "polish")
+    assert unmeasured["language_accuracy"] is None and unmeasured["correct_rate"] is None
+
+
+def test_language_cases_match_the_bot_they_run_on():
+    cases = load_cases(str(EVALS_DIR / "languages.jsonl"))
+    titles = {p.stem for p in (EVALS_DIR / "printavenue").glob("*/*")}
+    assert {t for case in cases for t in case.expected_sources} <= titles
+    assert {c.expected_language for c in cases} == {"en", *EVAL_BOTS["printavenue"]["reply_languages"]}
+
+
+def test_existing_eval_bot_gets_new_settings(pg_vector_db, fake_rag_embeddings, user):
+    chat = create_eval_bot("printavenue", user)
+    Chat.objects.filter(pk=chat.pk).update(reply_languages=[])
+    assert create_eval_bot("printavenue", user).languages == ["en", "pl", "am"]

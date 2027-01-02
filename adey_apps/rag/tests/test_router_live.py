@@ -3,6 +3,7 @@ import os
 
 import pytest
 from django.utils.timezone import now
+from langchain_core.messages import AIMessage, HumanMessage
 
 from adey_apps.rag.models import PersonRequest
 from adey_apps.rag.router import route
@@ -29,3 +30,22 @@ def test_real_model_picks_the_route(chat_factory, message, is_waiting, expected)
     request = PersonRequest(chat=chat, session_id="s", reason="human_request", alerted_at=now()) if is_waiting else None
     decision = route(chat, message, [], [ClockNow(chat=chat, session_id="s", config=None)], request)
     assert decision.name == expected, decision.reason
+
+
+POLISH_TURN = [HumanMessage("Ile trwa dostawa?"), AIMessage("Dostawa trwa 1-2 dni robocze.")]
+
+
+@pytest.mark.parametrize("message, history, expected", [
+    ("Ile kosztuje dostawa do Niemiec?", [], "pl"),
+    ("ile kosztuje wysylka", [], "pl"),
+    ("ወደ ጀርመን ማድረስ ስንት ነው?", [], "am"),
+    ("How much is delivery to Germany?", POLISH_TURN, "en"),
+    ("ok", POLISH_TURN, ""),
+])
+def test_real_model_picks_the_language(chat_factory, message, history, expected):
+    chat = chat_factory(
+        business_name="Print Avenue", business_description="Print on demand t-shirts and posters",
+        reply_languages=["pl", "am"],
+    )
+    decision = route(chat, message, history, [])
+    assert decision.language == expected, decision.reason

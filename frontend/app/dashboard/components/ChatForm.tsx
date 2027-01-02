@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Select,
@@ -23,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
+import { DEFAULT_WIDGET_SETTINGS, WIDGET_LANGUAGES, WIDGET_POSITIONS } from "@/app/constants/consts";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -72,8 +73,18 @@ const ChatFormSchema = z.object({
   greeting: z.string().trim().min(1, "Enter a greeting"),
   language: z.string(),
   position: z.string(),
+  replyLanguages: z.array(z.string()),
+  // react-hook-form registers a greeting field that was never shown as undefined
+  greetings: z.record(z.string().optional()).optional().transform(
+    (greetings) =>
+      Object.fromEntries(
+        Object.entries(greetings ?? {}).filter(([, text]) => text !== undefined)
+      ) as Record<string, string>
+  ),
 });
 type ChatFormValues = z.infer<typeof ChatFormSchema>;
+
+const languageNames: Record<string, string> = WIDGET_LANGUAGES;
 
 const ChatForm = ({
   chatForm,
@@ -86,6 +97,8 @@ const ChatForm = ({
     handleSubmit,
     control,
     setValue,
+    watch,
+    getValues,
     setError,
     clearErrors,
     trigger,
@@ -95,6 +108,18 @@ const ChatForm = ({
     mode: "onChange",
   });
 
+  const defaultLanguage = watch("language", chatForm.widget_language);
+  const replyLanguages = watch("replyLanguages", chatForm.reply_languages);
+  const changeDefaultLanguage = (next: string) => {
+    // each greeting stays with its language, and the old default stays allowed
+    const standard = DEFAULT_WIDGET_SETTINGS.intro_text;
+    const current = getValues("greeting");
+    const translated = getValues(`greetings.${next}`) ?? chatForm.greetings[next];
+    setValue(`greetings.${defaultLanguage}`, current === standard ? "" : current);
+    setValue("greeting", translated?.trim() ? translated : standard, { shouldValidate: true });
+    setValue("replyLanguages", Array.from(new Set([...replyLanguages, defaultLanguage, next])));
+    setValue("language", next);
+  };
   const urlError = errors.urls?.message ?? errors.root?.urls?.message;
 
   const onSubmit = async (data: ChatFormValues) => {
@@ -113,6 +138,9 @@ const ChatForm = ({
         intro_text: data.greeting,
         widget_language: data.language,
         widget_position: data.position,
+        reply_languages: data.replyLanguages,
+        // keeps greetings of languages that are not ticked now
+        greetings: { ...chatForm.greetings, ...data.greetings },
       });
     } catch (error) {
       const response = isAxiosError(error) ? error.response : undefined;
@@ -287,22 +315,6 @@ const ChatForm = ({
             {errors.description && <p role="alert" className="text-sm text-red-700">{errors.description.message}</p>}
           </div>
 
-          <div>
-            <Label htmlFor="greeting">Greeting</Label>
-            <Textarea
-              id="greeting"
-              defaultValue={chatForm.intro_text}
-              rows={2}
-              {...register("greeting")}
-              className="focus:border-[#F9E8A0]"
-            />
-            {errors.greeting && (
-              <p role="alert" className="text-sm text-red-700">
-                {errors.greeting.message}
-              </p>
-            )}
-          </div>
-
           <div className="grid grid-cols-2 gap-4">
             <Controller
               name="language"
@@ -310,8 +322,8 @@ const ChatForm = ({
               defaultValue={chatForm.widget_language}
               render={({ field }) => (
                 <div>
-                  <Label htmlFor="language">Widget Language</Label>
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Label htmlFor="language">Default language</Label>
+                  <Select value={field.value} onValueChange={changeDefaultLanguage}>
                     <SelectTrigger id="language">
                       <SelectValue />
                     </SelectTrigger>
@@ -349,6 +361,75 @@ const ChatForm = ({
               )}
             />
           </div>
+
+          <Controller
+            name="replyLanguages"
+            control={control}
+            defaultValue={chatForm.reply_languages}
+            render={({ field }) => (
+              <fieldset>
+                <legend className="text-sm font-medium">Languages Adey can reply in</legend>
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                  {Object.entries(WIDGET_LANGUAGES).map(([code, name]) => (
+                    <div key={code} className="flex items-center gap-2">
+                      <Checkbox
+                        id={`reply-${code}`}
+                        checked={code === defaultLanguage || field.value.includes(code)}
+                        disabled={code === defaultLanguage}
+                        onCheckedChange={(checked) =>
+                          field.onChange(
+                            checked === true
+                              ? [...field.value, code]
+                              : field.value.filter((value) => value !== code)
+                          )
+                        }
+                      />
+                      <Label htmlFor={`reply-${code}`}>{name}</Label>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  Visitors using any other language get the default language.
+                </p>
+              </fieldset>
+            )}
+          />
+
+          <div>
+            <Label htmlFor="greeting">Greeting ({languageNames[defaultLanguage]})</Label>
+            <Textarea
+              id="greeting"
+              defaultValue={chatForm.intro_text}
+              rows={2}
+              {...register("greeting")}
+              className="focus:border-[#F9E8A0]"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              If you keep our standard greeting, each visitor sees it in their language.
+            </p>
+            {errors.greeting && (
+              <p role="alert" className="text-sm text-red-700">
+                {errors.greeting.message}
+              </p>
+            )}
+          </div>
+
+          {Object.entries(WIDGET_LANGUAGES)
+            .filter(([code]) => code !== defaultLanguage && replyLanguages.includes(code))
+            .map(([code, name]) => (
+              <div key={code}>
+                <Label htmlFor={`greeting-${code}`}>Greeting ({name})</Label>
+                <Textarea
+                  id={`greeting-${code}`}
+                  defaultValue={chatForm.greetings[code] ?? ""}
+                  rows={2}
+                  dir="auto"
+                  placeholder="Leave empty to use our standard greeting"
+                  {...register(`greetings.${code}`)}
+                  className="focus:border-[#F9E8A0]"
+                />
+              </div>
+            ))}
 
           {errors.root?.message && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
           <DialogFooter className="flex justify-end space-x-3">

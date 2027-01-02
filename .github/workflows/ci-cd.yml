@@ -154,9 +154,10 @@ jobs:
           python manage.py create_eval_bots eval@adey.test
           python manage.py create_leak_bot eval@adey.test
           failed=0
-          for bot in printavenue adey leaks; do
+          for bot in printavenue languages adey leaks; do
             slug="eval-$bot"
             if [ "$bot" = leaks ]; then slug=leak-test-bot; fi
+            if [ "$bot" = languages ]; then slug=eval-printavenue; fi
             python manage.py eval_rag "$slug" "adey_apps/rag/evals/$bot.jsonl" --pass router --out "answers-$bot.jsonl" > "log-$bot.txt" 2>&1 || failed=1
             tail -n 20 "log-$bot.txt"
             result=$(grep -E '^pass=|Error: ' "log-$bot.txt" | tail -n 2 || true)

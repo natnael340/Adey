@@ -7,7 +7,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from adey_apps.rag.constants import PERSON_AWAY
+from adey_apps.rag.constants import PERSON_AWAY, STANDARD_GREETING
 from adey_apps.rag.ingest import index_chat
 from adey_apps.rag.limits import receive_question
 from adey_apps.rag.models import Chat, HumanHandOff, Message
@@ -285,6 +285,15 @@ def test_widget_gets_a_session_id_and_the_assistant_settings(widget_get, chat):
     assert response.data["intro_text"] == "Welcome"
 
 
+def test_widget_gets_every_greeting_it_may_need(widget_get, chat):
+    chat.widget_language, chat.reply_languages, chat.greetings = "pl", ["am"], {"am": "ሰላም ወዳጄ!"}
+    chat.save()
+    data = widget_get().data
+    assert data["languages"] == ["pl", "am"]
+    assert data["greetings"] == {"pl": STANDARD_GREETING["pl"], "am": "ሰላም ወዳጄ!", "en": STANDARD_GREETING["en"]}
+    assert data["intro_text"] == STANDARD_GREETING["pl"]
+
+
 def test_widget_session_id_brings_back_the_conversation_without_a_cookie(widget_get, chat):
     Message.objects.create(chat=chat, session_id=SESSION, message="mine", message_type="HUMAN")
     Message.objects.create(chat=chat, session_id="other", message="not mine", message_type="HUMAN")
@@ -375,7 +384,7 @@ def test_over_limit_chat_waits_until_team_takes_over(logged_in_client, user_with
 
     assert logged_in_client.post(takeover, {"is_handoff": False}).status_code == 200
     notice, should_answer = receive_question(chat, "waiting", "another question")
-    assert (notice.message, should_answer) == (PERSON_AWAY, False)
+    assert (notice.message, should_answer) == (PERSON_AWAY["en"], False)
     assert logged_in_client.get(inbox).json()["results"][0]["waiting"]
     assert alert.delay.call_count == 2
 

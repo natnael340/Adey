@@ -6,6 +6,7 @@ from django.core import mail
 from django.urls import reverse
 from django.utils.timezone import now
 
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED, PERSON_REPLY_PREFIX
 from adey_apps.rag.models import HumanHandOff, Message, PersonRequest
 from adey_apps.rag.person_request import open_request, request_person, save_contact
 from adey_apps.rag.tasks import send_person_alert
@@ -203,3 +204,13 @@ def test_private_answers_stay_out_of_person_requests_and_alerts(owned_chat, reso
         assert "Secret" not in email.body + email.alternatives[0][0]
     assert request.contact == "sam@example.com"
     assert request.contact in email.body
+
+
+def test_replies_follow_the_language(owned_chat, alert):
+    owned_chat.reply_languages = ["pl"]
+    reply = request_person(owned_chat, SESSION, "angry", language="pl")
+    assert reply == PERSON_REPLY_PREFIX["angry"]["pl"] + PERSON_AWAY["pl"]
+    assert save_contact(owned_chat, SESSION, "sam@example.com", language="pl") == PERSON_CONTACT_SAVED["pl"]
+
+    Message.objects.filter(chat=owned_chat).update(language="pl")
+    assert save_contact(owned_chat, SESSION, "sam@example.com") == PERSON_CONTACT_SAVED["pl"]
