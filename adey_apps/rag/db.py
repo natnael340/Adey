@@ -19,6 +19,7 @@ RAG_EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSIONS = 1536
 CHUNK_TABLE = "rag_chunks"
 TSV_LANG = "pg_catalog.simple"
+LOCK_TIMEOUT = "5s"
 
 
 def _amharic_letters() -> tuple[str, str]:
@@ -54,7 +55,7 @@ CREATE OR REPLACE FUNCTION rag_search_words(content text) RETURNS text[] LANGUAG
         UNION ALL
         -- Amharic words also without the usual beginnings and endings: መመለስ and ትመልሳላችሁ share one
         SELECT (regexp_match(amharic[1],
-            '^(?:የ|በ|ለ|ከ|ወ|ሰለ|እነደ)?(?:መ|ተ|የ|አ|እ|ነ)?([\u1200-\u135a]{2,}?)(?:ለቸሀ|ቸሀ|ወቸ|ቸ|ለሀ|ሀ)?(?:ነ|ወ|መ|የ)?$'))[1]
+            '^(?:የ|በ|ለ|ከ|ወ|ሰለ|አነደ)?(?:መ|ተ|የ|አ|ነ)?([\u1200-\u135a]{2,}?)(?:ለቸሀ|ቸሀ|ወቸ|ቸ|ለሀ|ሀ)?(?:ነ|ወ|መ|የ)?$'))[1]
         FROM regexp_matches(plain, '[\u1200-\u135a]{3,}', 'g') amharic
     ) words
     WHERE word IS NOT NULL
@@ -136,14 +137,14 @@ def create_chunk_table(engine: PGEngine) -> None:
             hybrid_search_config=chunk_search_config(),
         )
     with get_vector_engine().begin() as connection:
+        # these changes block the table for a moment: give up rather than queue searches behind a long transaction
+        connection.execute(sqlalchemy.text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
         connection.execute(sqlalchemy.text(
             f"CREATE INDEX IF NOT EXISTS {CHUNK_TABLE}_content_tsv_idx ON {CHUNK_TABLE} USING GIN (content_tsv)"
         ))
         connection.execute(sqlalchemy.text(
             f"CREATE INDEX IF NOT EXISTS {CHUNK_TABLE}_chat_id_idx ON {CHUNK_TABLE} (chat_id)"
         ))
-        # adding the trigger blocks the table for a moment: give up rather than queue searches behind a long transaction
-        connection.execute(sqlalchemy.text("SET LOCAL lock_timeout = '5s'"))
         connection.execute(sqlalchemy.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
         connection.exec_driver_sql(SEARCH_WORDS_SQL)
         connection.execute(sqlalchemy.text(f"ALTER TABLE {CHUNK_TABLE} ADD COLUMN IF NOT EXISTS search_words text[]"))
@@ -155,17 +156,19 @@ def create_chunk_table(engine: PGEngine) -> None:
 
 def fill_search_words(batch: int = 500) -> None:
     """Fill rows from before the column existed, a batch at a time so searches and uploads keep working."""
-    sql = sqlalchemy.text(f"""
-        UPDATE {CHUNK_TABLE} SET search_words = rag_search_words(content)
-        WHERE langchain_id IN (
-            -- a locked row is being rewritten by an upload, and the trigger fills it
-            SELECT langchain_id FROM {CHUNK_TABLE} WHERE search_words IS NULL LIMIT :batch FOR UPDATE SKIP LOCKED
-        )
-    """)
-    while True:
+    def fill(limit: int, locked: str = "") -> int:
         with get_vector_engine().begin() as connection:
-            if not connection.execute(sql, {"batch": batch}).rowcount:
-                return
+            return connection.execute(sqlalchemy.text(f"""
+                UPDATE {CHUNK_TABLE} SET search_words = rag_search_words(content) WHERE langchain_id IN (
+                    SELECT langchain_id FROM {CHUNK_TABLE} WHERE search_words IS NULL LIMIT :limit FOR UPDATE {locked}
+                )
+            """), {"limit": limit}).rowcount
+
+    while fill(batch, "SKIP LOCKED"):
+        pass
+    # Uploads fill the rows they had locked, unless they failed. One at a time, so waiting here can't deadlock with one.
+    while fill(1):
+        pass
 
 
 @lru_cache(maxsize=1)
