@@ -12,20 +12,27 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import ProgressBar from "./ProgressBar";
+
+export const RESOURCE_FILES =
+  ".pdf,.txt,.md,.markdown,.csv,.json,.html,.htm";
 
 type PropTypes = {
   error?: string;
   form: ResourceFormType;
   updateForm: (value: ResourceFormType) => void;
   saveChanges: () => void;
+  uploadPercent: number | null;
 };
 const ResourceForm = ({
   error,
   form,
   updateForm,
   saveChanges,
+  uploadPercent,
 }: PropTypes) => {
-  const canSave = form.name.trim() && form.document;
+  const isUploading = uploadPercent !== null;
+  const canSave = form.name.trim() && form.document && !isUploading;
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) {
@@ -44,6 +51,7 @@ const ResourceForm = ({
         <Input
           type="text"
           id="resource_name"
+          disabled={isUploading}
           placeholder="About XYZ LLC."
           className="w-full"
           value={form.name}
@@ -55,7 +63,8 @@ const ResourceForm = ({
         <Input
           type="file"
           id="resource_file"
-          accept=".pdf,.txt,.md,.markdown,.csv,.json,.html,.htm"
+          disabled={isUploading}
+          accept={RESOURCE_FILES}
           onChange={(e) => handleFileUpload(e)}
           className="w-full"
         />
@@ -63,6 +72,7 @@ const ResourceForm = ({
       <div className="flex w-full max-w-sm items-start gap-2">
         <Checkbox
           id="resource_internal"
+          disabled={isUploading}
           className="mt-0.5"
           checked={!!form.is_internal}
           onCheckedChange={(checked) =>
@@ -78,10 +88,19 @@ const ResourceForm = ({
         </div>
       </div>
 
+      {isUploading && (
+        <div className="space-y-1.5">
+          <ProgressBar label="Upload" percent={uploadPercent} />
+          <p className="text-xs text-slate-500">
+            You can close this window. The upload continues while this page is
+            open.
+          </p>
+        </div>
+      )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <DialogFooter>
         <Button disabled={!canSave} onClick={saveChanges}>
-          Create resource
+          {isUploading ? "Uploading..." : "Create resource"}
         </Button>
       </DialogFooter>
     </DialogContent>

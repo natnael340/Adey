@@ -5,8 +5,16 @@ from django.conf import settings
 from django.utils.text import Truncator
 
 from adey_apps.rag.constants import PERSON_ALERT_REASON
+from adey_apps.rag.knowledge import build_next
 from adey_apps.rag.models import Message, MessageTypeChoices, PersonRequest
 from adey_apps.users.utils import send_person_email
+
+
+@shared_task(queue="knowledge", ignore_result=True, soft_time_limit=20 * 60, time_limit=21 * 60)
+def build_documents() -> None:
+    # shortcut: first come, first served; share turns between workspaces if one with many documents keeps others waiting
+    if build_next():
+        build_documents.delay()
 
 
 @shared_task(autoretry_for=(Exception,), retry_backoff=True, max_retries=5)

@@ -8,6 +8,7 @@ from jsonschema import validate
 from adey_apps.adey_commons.models import BaseModel
 from adey_apps.rag.skills.base import validate_skill_config
 from adey_apps.rag.constants import STANDARD_GREETING, WIDGET_PREFERENCE_SCHEMA
+from adey_apps.rag.db import is_indexed
 from adey_apps.rag.fields import EncryptedJSONField
 
 # Create your models here.
@@ -27,7 +28,14 @@ class Resource(BaseModel):
         JSON = "JSON", "JSON"
         MD = "MD", "MD"
         URL = "URL", "URL"
-    
+
+    class BuildStatusChoices(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        BUILDING = "building", "Building"
+        REVIEW = "review", "Looks internal, waits for the owner"
+        LIVE = "live", "Live"
+        FAILED = "failed", "Failed"
+
     name = models.CharField(max_length=256)
     slug = models.SlugField(max_length=256, blank=True)
     document = models.FileField()
@@ -35,8 +43,20 @@ class Resource(BaseModel):
     chat = models.ForeignKey(to="rag.Chat", on_delete=models.CASCADE)
     is_internal = models.BooleanField("Internal", default=False)
     internal_hint = models.CharField(max_length=100, blank=True, default="", editable=False)
+    # the owner saw the hint and still wants customers to get answers from this document
+    internal_accepted = models.BooleanField(default=False, editable=False)
     # Indexed passages carry the version of the file they came from; retrieval ignores any other version.
     version = models.UUIDField(default=uuid4, editable=False)
+    # the version in the search index, which keeps answering until `version` is built
+    live_version = models.UUIDField(null=True, editable=False)
+    build_status = models.CharField(
+        max_length=8, choices=BuildStatusChoices.choices, default=BuildStatusChoices.WAITING, editable=False
+    )
+    build_progress = models.PositiveSmallIntegerField(default=0, editable=False)
+    build_error = models.CharField(max_length=200, blank=True, default="", editable=False)
+    build_attempts = models.PositiveSmallIntegerField(default=0, editable=False)
+    # last sign of life of a build, or the time of the last failed try
+    build_seen = models.DateTimeField(null=True, editable=False)
 
     class Meta:
         constraints = [
@@ -49,16 +69,41 @@ class Resource(BaseModel):
     @transaction.atomic
     def save(self, **kwargs) -> None:
         if not self.slug:
-            self.slug = slugify(self.name)
+            # nothing is left of an Amharic or Arabic name
+            self.slug = slugify(self.name) or uuid4().hex[:8]
+        if self.pk and "update_fields" not in kwargs:
+            # a build may have gone live since this object was loaded
+            stored = Resource.objects.select_for_update().filter(pk=self.pk).first()
+            if stored:
+                self.live_version = stored.live_version
+                # a build that died right after its swap left its passages in the index, but not its version here
+                if stored.build_attempts and is_indexed(str(self.chat.identifier), str(stored.version)):
+                    self.live_version = stored.version
         replaced = self.document and not self.document._committed
         if replaced:
             self.version = uuid4()
+            if self.pk:
+                self.internal_hint = ""
+                self.internal_accepted = False
+        if replaced or self.is_internal:
+            self.queue_build()
+        if self.is_internal:
+            self.live_version = None
         super().save(**kwargs)
         # Keep the history cutoff even if this file is subsequently deleted.
         if self.is_internal or replaced:
             Chat.objects.filter(pk=self.chat_id).update(updated=Now())
-    
-    
+
+    def queue_build(self) -> None:
+        self.build_status = self.BuildStatusChoices.WAITING
+        self.build_progress = self.build_attempts = 0
+        self.build_error = ""
+        self.build_seen = None
+
+    @property
+    def previous_live(self) -> bool:
+        return self.live_version not in (None, self.version)
+
     def __str__(self) -> str:
         return f"{self.chat} - {self.slug}"
     

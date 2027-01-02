@@ -50,7 +50,7 @@ fi
 log "image=$IMAGE_TAG active=$ACTIVE next=$NEXT"
 
 log "pulling images"
-"${COMPOSE[@]}" pull backend_$NEXT worker analytics_worker migrate
+"${COMPOSE[@]}" pull backend_$NEXT worker knowledge_worker analytics_worker migrate
 "${COMPOSE[@]}" up -d --wait broker db
 "${COMPOSE[@]}" up -d db_backup db_backup_upload
 
@@ -119,6 +119,10 @@ else
 fi
 printf '%s\n' "$config_checksum" > "$NGINX_CONFIG_CHECKSUM_FILE"
 
+# not after the drain: documents uploaded to the new backend wait for it
+log "restarting knowledge worker"
+"${COMPOSE[@]}" up -d --no-deps knowledge_worker
+
 log "draining backend_$ACTIVE for ${DRAIN_SECONDS}s"
 previous_container=$("${COMPOSE[@]}" ps -q backend_$ACTIVE)
 previous_image=""
@@ -133,7 +137,7 @@ log "restarting worker"
 
 # Remove legacy services (including the former single backend) after traffic
 # has switched and the old color has drained.
-"${COMPOSE[@]}" up -d --no-deps --remove-orphans backend_$NEXT worker broker certbot
+"${COMPOSE[@]}" up -d --no-deps --remove-orphans backend_$NEXT worker knowledge_worker broker certbot
 
 repo_image=ghcr.io/natnael340/adey
 while IFS= read -r image; do

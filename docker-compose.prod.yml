@@ -46,7 +46,7 @@ services:
   worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
     container_name: adey_celery_worker
-    restart: on-failure
+    restart: unless-stopped
     working_dir: /usr/src/app
     env_file:
       - .production.env
@@ -58,11 +58,29 @@ services:
     stop_grace_period: 120s
     command: celery -A adey worker --loglevel=info
 
+  # builds documents. Own queue so a long build never delays chat work.
+  # Exactly one container: -B also runs the scheduler. A build cut off by a deploy continues in the next container.
+  knowledge_worker:
+    image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
+    container_name: adey_knowledge_worker
+    restart: unless-stopped
+    working_dir: /usr/src/app
+    env_file:
+      - .production.env
+    depends_on:
+      - broker
+    networks:
+      - adey_network
+    stop_grace_period: 30s
+    # uses about 450 MB; a file that needs more than this fails instead of starving the chat
+    mem_limit: 1536m
+    command: celery -A adey worker -Q knowledge -c 2 -B -s /tmp/celerybeat-schedule --loglevel=info
+
   # own queue so topic clustering never delays chat work; -c 1 keeps topic creation race-free
   analytics_worker:
     image: ghcr.io/natnael340/adey:${IMAGE_TAG:-latest}
     container_name: adey_analytics_worker
-    restart: on-failure
+    restart: unless-stopped
     working_dir: /usr/src/app
     env_file:
       - .production.env

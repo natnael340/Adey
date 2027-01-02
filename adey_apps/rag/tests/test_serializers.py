@@ -28,7 +28,8 @@ CHAT_CREATE_SERIALIZERS_FIELDS = [
     "greetings",
 ]
 
-RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint')
+RESOURCE_SERIALIZER_FIELDS = ('name', 'slug', 'document', 'document_type', 'is_internal', 'internal_hint',
+                              'build_status', 'build_progress', 'build_error', 'previous_live')
 RESOURCE_SERIALIZER_DATA = {
     'name': 'Test Resource',
     'slug': 'test-resource',
@@ -172,9 +173,7 @@ def test_resource_serializer_create_instance_correctly(rf, chat_factory, user_wi
     assert resource.slug == RESOURCE_SERIALIZER_DATA['slug']
     assert resource.document.open().read().decode("utf-8") == RESOURCE_SERIALIZER_DATA["document"]
     assert resource.document_type == RESOURCE_SERIALIZER_DATA['document_type']
-
-    chat.refresh_from_db()
-    assert chat.status == 'ready'
+    assert resource.build_status == 'waiting'
 
 @pytest.mark.parametrize("name, content, expected", [
     ("faq.md", b"# FAQ\nShipping takes 3 days.", Resource.DocumentTypeChoices.MD),

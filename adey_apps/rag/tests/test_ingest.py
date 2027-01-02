@@ -3,6 +3,7 @@ from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 
 from adey_apps.rag import db as rag_db
+from adey_apps.rag.retrieval import hybrid_search
 from adey_apps.rag.ingest import find_internal_hint, index_chat, load_resource, split_documents, split_table, strip_internal
 from adey_apps.rag.utils import clean_text
 
@@ -31,7 +32,7 @@ def test_split_documents_prefixes_markdown_section_path(db, resource_factory):
     [chunk] = split_documents(load_resource(resource))
     assert chunk.page_content.startswith("Policy › Returns › Window\n\n")
     assert "30 days" in chunk.page_content
-    assert chunk.metadata["chunk_id"] == f"{resource.chat.identifier}:{resource.slug}:0"
+    assert chunk.metadata["chunk_id"].startswith(f"{resource.chat.identifier}:{resource.slug}:")
 
 
 def test_split_documents_turns_html_into_markdown_sections_and_tables(db, resource_factory):
@@ -99,7 +100,7 @@ def test_index_chat_is_idempotent_and_drops_removed_resources(pg_vector_db, fake
 def test_index_chat_leaves_index_untouched_when_a_resource_fails(db, mocker, chat, resource_factory):
     resource_factory(chat=chat)
     mocker.patch("adey_apps.rag.ingest.load_resource", side_effect=OSError("s3 down"))
-    delete = mocker.patch("adey_apps.rag.ingest.delete_chat_chunks")
+    delete = mocker.patch("adey_apps.rag.ingest.delete_other_documents")
     with pytest.raises(OSError):
         index_chat(chat)
     delete.assert_not_called()
@@ -134,13 +135,14 @@ def test_split_documents_splits_back_to_back_markdown_tables(db, resource_factor
 
 
 def test_index_chat_keeps_old_index_when_embedding_fails(pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory):
-    resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"keep me", name="a.txt"))
+    resource = resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"keep me", name="a.txt"))
     index_chat(chat)
-    mocker.patch.object(rag_db.get_chunk_store(), "add_embeddings", side_effect=RuntimeError("openai down"))
+    resource.document = ContentFile(b"new text", name="a.txt")
+    resource.save()
+    mocker.patch("adey_apps.rag.ingest.stage_chunks", side_effect=RuntimeError("openai down"))
     with pytest.raises(RuntimeError):
         index_chat(chat)
-    docs = rag_db.get_chunk_store().similarity_search("x", k=10, filter={"chat_id": str(chat.identifier)})
-    assert len(docs) == 1
+    assert [c.text for c in hybrid_search(str(chat.identifier), "keep")] == [f"{resource.name}\n\nkeep me"]
 
 
 def test_clean_text_normalizes_line_endings():
@@ -315,7 +317,7 @@ def test_amharic_passages_are_embedded_in_english_and_translated_once(
     resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open 9-5", name="b.txt"))
     index_chat(chat)
     index_chat(chat)
-    assert [len(call.args[0]) for call in translate.call_args_list] == [1, 0]
+    assert [len(call.args[0]) for call in translate.call_args_list] == [1]
     [nearest] = rag_db.get_chunk_store().similarity_search(
         "Delivery is free", k=1, filter={"chat_id": str(chat.identifier)}, hybrid_search_config=None
     )

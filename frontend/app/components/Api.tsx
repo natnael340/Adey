@@ -5,7 +5,6 @@ import {
   ChatType,
   DashboardDataType,
   PlanType,
-  ResourceDataTypeWithPagination,
   ResourceType,
   ResourceFormType,
   ThemeType,
@@ -130,7 +129,11 @@ class Api {
 
     return data;
   }
-  async create_resource(chat_slug: string, resource_form: ResourceFormType) {
+  async create_resource(
+    chat_slug: string,
+    resource_form: ResourceFormType,
+    onProgress: (percent: number) => void
+  ) {
     const form = new FormData();
     form.append("name", resource_form.name);
     form.append("document", resource_form.document);
@@ -138,29 +141,29 @@ class Api {
 
     const { data } = await this.axios.post<ResourceType>(
       `rag/${chat_slug}/resource/`,
-      form
+      form,
+      { onUploadProgress: (e) => onProgress(Math.round((e.progress ?? 0) * 100)) }
     );
 
     return data;
   }
-  async get_resources(chat_slug: string) {
-    const { data } = await this.axios.get<ResourceDataTypeWithPagination>(
-      `rag/${chat_slug}/resource/`
-    );
-    return data;
-  }
-
   async update_resource(
     chat_slug: string,
     resource_slug: string,
-    resource_form: Partial<ResourceFormType>
+    resource_form: Partial<ResourceFormType>,
+    onProgress?: (percent: number) => void
   ) {
     const { document, ...fields } = resource_form;
-    const { data } = await this.axios.patchForm<ResourceFormType>(
+    const { data } = await this.axios.patchForm<ResourceType>(
       `rag/${chat_slug}/resource/${resource_slug}/`,
-      document ? { ...fields, document } : fields
+      document ? { ...fields, document } : fields,
+      { onUploadProgress: (e) => onProgress?.(Math.round((e.progress ?? 0) * 100)) }
     );
     return data;
+  }
+
+  async build_resource(chat_slug: string, resource_slug: string) {
+    await this.axios.post(`rag/${chat_slug}/resource/${resource_slug}/build/`);
   }
 
   async remove_resource(chat_slug: string, resource_slug: string) {
@@ -170,6 +173,7 @@ class Api {
     return data;
   }
 
+  // only for an API from before documents were built in the background
   async build_chatbot(chat_slug: string) {
     await this.axios.get(`rag/chat/${chat_slug}/build`);
   }

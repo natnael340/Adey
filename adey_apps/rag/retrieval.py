@@ -31,7 +31,9 @@ def possible_codes(question: str) -> list[str]:
 def public_versions(chat_id: str) -> list[str]:
     """File versions customers may see. Read on every search, so marking a document internal needs no rebuild."""
     resources = Resource.objects.filter(chat__identifier=chat_id, is_internal=False)
-    return [str(version) for version in resources.values_list("version", flat=True)]
+    # both versions of a replaced file: only one of them is in the index at any time
+    versions = {version for pair in resources.values_list("version", "live_version") for version in pair if version}
+    return [str(version) for version in versions]
 
 
 def dense_search(chat_id: str, query: str, k: int, versions: list[str]) -> list[Chunk]:

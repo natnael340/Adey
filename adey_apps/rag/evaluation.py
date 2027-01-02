@@ -96,7 +96,7 @@ def _index_eval_bot(chat: Chat, directory: Path) -> Chat:
         Resource.objects.create(
             chat=chat, name=path.stem, document=ContentFile(path.read_bytes(), name=path.name),
             document_type=EXTENSION_TYPES[path.suffix[1:]],
-            is_internal=path.parent.name == "internal",
+            is_internal=path.parent.name == "internal", internal_accepted=True,
         )
     index_chat(chat)
     chat.status = Chat.StatusChoices.FINISHED

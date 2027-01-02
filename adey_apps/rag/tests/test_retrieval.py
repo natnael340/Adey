@@ -80,11 +80,11 @@ def test_reuploading_under_the_same_name_does_not_revive_old_passages(indexed, r
     assert found(chat, "margin") == set()
 
 
-def test_replacing_the_file_hides_the_old_passages_until_rebuilt(indexed):
+def test_replaced_file_answers_from_the_old_passages_until_rebuilt(indexed):
     chat, [notes] = indexed("Margin 40%.")
     notes.document = ContentFile(b"Open 9-5.", name="f.txt")
     notes.save()
-    assert found(chat, "margin") == set()
+    assert found(chat, "margin") == {"Margin 40%."}
     index_chat(chat)
     assert found(chat, "margin") == {"Open 9-5."}
 

@@ -268,3 +268,15 @@ PERSON_ALERT_REASON = {
     "angry": "A customer chatting with {assistant_name} is upset.",
     "repeated_failure": "{assistant_name} couldn't help a customer twice in a row.",
 }
+
+# the dashboard compares with this text
+UNCLOSED_MARKER = "Unclosed [internal] marker"
+
+DOCUMENT_UNREADABLE = "We could not read this file. Check that it opens on your computer, then replace it."
+DOCUMENT_LOCKED = "This PDF is protected by a password. Save a copy without the password and replace the file."
+DOCUMENT_NO_TEXT = "We found no text customers can see in this file. A scan or photo needs a version with real text."
+DOCUMENT_ALL_HIDDEN = "[internal] is never closed, so all of the text is hidden from customers. Add [/internal] and replace the file."
+DOCUMENT_UNFINISHED = "We could not finish this document. Try again, or split it into smaller files if it is large."
+DOCUMENT_BUILD_FAILED = "Something went wrong on our side. Try again in a few minutes."
+DOCUMENT_RETRY = "Something went wrong on our side. We will try again within the hour."
+DOCUMENT_NEVER_BUILT = "This document was added but never built. Try again to use it in answers."
