@@ -163,6 +163,10 @@ jobs:
             result=$(grep -E '^pass=|Error: ' "log-$bot.txt" | tail -n 2 || true)
             printf '**%s**\n\n```\n%s\n```\n' "$bot" "$result" >> "$GITHUB_STEP_SUMMARY"
           done
+          python manage.py eval_search --out answers-search.jsonl > log-search.txt 2>&1 || failed=1
+          tail -n 20 log-search.txt
+          result=$(grep -E '^pass=|Error: ' log-search.txt || true)
+          printf '**search**\n\n```\n%s\n```\n' "$result" >> "$GITHUB_STEP_SUMMARY"
           if [ "$failed" = 1 ]; then
             echo "::warning title=Answer quality::A bot missed its target or could not be measured. See the job summary."
             exit 1
