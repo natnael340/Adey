@@ -3,7 +3,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.urls import reverse
 from rest_framework.exceptions import PermissionDenied
 
-from adey_apps.users.models import Plan, Subscription, User, Workspace
+from adey_apps.users.models import Plan, Subscription, User, Workspace, WorkspaceMember
 from adey_apps.users.workspaces import get_membership
 
 pytestmark = pytest.mark.django_db
@@ -15,6 +15,8 @@ def test_signup_creates_a_workspace_with_the_basic_plan():
     user = User.objects.create_user("ann@example.com", "pw")
     workspace = user.workspaces.get()
     assert (workspace.name, workspace.subscription.plan) == ("", plan)
+    member = workspace.workspacemember_set.get()
+    assert (member.is_admin, member.can_chat, member.can_manage_bots) == (True, True, True)
 
 
 def test_failed_signup_leaves_no_workspace(mocker):
@@ -83,7 +85,10 @@ def test_me_lists_workspaces_even_with_a_bad_header(logged_in_client, user, user
     response = logged_in_client.get("/api/v1/user/me", HTTP_X_WORKSPACE=str(stranger.identifier))
     assert response.status_code == 200
     assert response.json()["workspaces"] == [
-        {"identifier": str(w.identifier), "name": w.name} for w in (first, second)
+        {"identifier": str(first.identifier), "name": first.name,
+         "is_admin": True, "can_chat": True, "can_manage_bots": True},
+        {"identifier": str(second.identifier), "name": "Second",
+         "is_admin": False, "can_chat": True, "can_manage_bots": False},
     ]
 
 
@@ -103,7 +108,7 @@ def _rename(client, workspace, name):
 def test_rename_changes_only_the_named_workspace(logged_in_client, user, user_factory):
     first = user.workspaces.get()
     second = Workspace.objects.create(name="Second")
-    second.members.add(user)
+    WorkspaceMember.objects.create(workspace=second, user=user, is_admin=True, can_chat=True, can_manage_bots=True)
     response = _rename(logged_in_client, second, "Renamed")
     assert response.json() == {"identifier": str(second.identifier), "name": "Renamed"}
     first.refresh_from_db()

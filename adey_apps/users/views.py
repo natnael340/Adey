@@ -18,7 +18,7 @@ from adey_apps.users.models import User, Plan, TokenGenerationLog
 from adey_apps.users.serializers import AdTokenObtainPairSerializer, UserSerializer, PlanSerializer, SubscriptionSerializer, EmailVerificationSerializer, PasswordResetSerializer, UserReadSerializer, WorkspaceSerializer
 from adey_apps.users.utils import AESCipher, send_email_verification_email, send_password_reset_email
 from adey_apps.users.tokens import account_activation_token
-from adey_apps.users.workspaces import request_workspace
+from adey_apps.users.workspaces import IsWorkspaceAdmin, request_workspace
 
 
 logger = logging.getLogger(__name__)
@@ -174,7 +174,7 @@ class PlanViewSet(ReadOnlyModelViewSet):
     lookup_url_kwarg = "identifier"
 
 class SubscriptionApiView(RetrieveAPIView, GenericAPIView):
-    permission_classes = (IsAuthenticated, )
+    permission_classes = (IsAuthenticated, IsWorkspaceAdmin)
     serializer_class = SubscriptionSerializer
 
     def get_object(self):
@@ -190,7 +190,7 @@ class UserDetailView(RetrieveAPIView, GenericAPIView):
 
 
 class WorkspaceView(UpdateAPIView):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, IsWorkspaceAdmin)
     serializer_class = WorkspaceSerializer
     http_method_names = ["patch", "options"]
 

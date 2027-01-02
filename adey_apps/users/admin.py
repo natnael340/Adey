@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.core.exceptions import ValidationError
+from django.forms import BaseInlineFormSet
 from adey_apps.users.models import User, Plan, Subscription, SubscriptionOrder, TokenGenerationLog, Workspace, WorkspaceMember
 # Register your models here.
 
@@ -11,8 +13,26 @@ class PlanAdmin(admin.ModelAdmin):
     list_display = ("identifier", "name", "period", "price")
 
 
+class WorkspaceMemberFormSet(BaseInlineFormSet):
+    def _admin_forms(self):
+        return [f for f in self.forms if f.cleaned_data.get("is_admin") and not f.cleaned_data.get("DELETE")]
+
+    def clean(self):
+        super().clean()
+        # Django skips constraints on the parent's key in inline rows
+        if len(self._admin_forms()) > 1:
+            raise ValidationError("A workspace has one admin.")
+
+    def save_existing_objects(self, commit=True):
+        # rows are saved oldest first, and the database refuses a new admin while the old one is still there
+        kept = [f.instance.pk for f in self._admin_forms() if f.instance.pk]
+        self.instance.workspacemember_set.filter(is_admin=True).exclude(pk__in=kept).update(is_admin=False)
+        return super().save_existing_objects(commit)
+
+
 class WorkspaceMemberInline(admin.TabularInline):
     model = WorkspaceMember
+    formset = WorkspaceMemberFormSet
 
 
 class SubscriptionInline(admin.StackedInline):

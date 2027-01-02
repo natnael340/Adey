@@ -103,12 +103,29 @@ class WorkspaceMember(BaseModel):
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     dashboard_seen_at = models.DateTimeField(null=True, blank=True)
+    # an admin has every switch on, so code checks one field and never "or is admin"
+    is_admin = models.BooleanField(default=False)
+    can_chat = models.BooleanField(default=True)
+    can_manage_bots = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
                 fields=("workspace", "user"), name="unique_together_workspace_and_user"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=("workspace",), condition=models.Q(is_admin=True), name="one_admin_per_workspace",
+                violation_error_message="A workspace has one admin.",
+            ),
+            models.CheckConstraint(
+                check=models.Q(is_admin=False) | models.Q(can_chat=True, can_manage_bots=True),
+                name="admin_has_all_access",
+                violation_error_message="An admin needs both Can chat and Can manage bots.",
+            ),
+            models.CheckConstraint(
+                check=models.Q(can_chat=True) | models.Q(can_manage_bots=True), name="member_has_some_access",
+                violation_error_message="A member needs Can chat, Can manage bots or both.",
+            ),
         ]
 
 

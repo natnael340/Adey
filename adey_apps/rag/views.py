@@ -54,13 +54,18 @@ from adey_apps.rag.utils import visitor_session_id
 from adey_apps.adey_commons.paginations import StandardResultsSetPagination
 from adey_apps.adey_commons.permissions import HasChatBotPermission
 from adey_apps.users.serializers import PlanSerializer
-from adey_apps.users.workspaces import request_workspace
+from adey_apps.users.workspaces import CanChat, CanManageBots, request_workspace
 
 
 class ChatViewSet(ReadOnlyModelViewSet):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
     lookup_field = "slug"
     lookup_url_kwarg = "slug"
+
+    def get_permissions(self):
+        if self.action == "list":  # Messages needs the bots' names and pictures
+            return [IsAuthenticated(), (CanChat | CanManageBots)()]
+        return super().get_permissions()
 
     def get_queryset(self):
         return Chat.objects.filter(workspace=request_workspace(self.request))
@@ -74,12 +79,12 @@ class ChatViewSet(ReadOnlyModelViewSet):
 
 class ChatCreateAPIView(CreateAPIView):
     serializer_class = ChatCreateSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
     
 
 class ChatUpdateAPIView(UpdateAPIView):
     serializer_class = ChatCreateSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
     lookup_field = "slug"
     lookup_url_kwarg = "slug"
 
@@ -89,7 +94,7 @@ class ChatUpdateAPIView(UpdateAPIView):
 
 class ResourceViewSet(ChatMixin, ModelViewSet):
     serializer_class = ResourceSerializer
-    permission_classes = (IsAuthenticated, )
+    permission_classes = (IsAuthenticated, CanManageBots)
     pagination_class = StandardResultsSetPagination
     lookup_field = "slug"
     lookup_url_kwarg="slug"
@@ -108,7 +113,7 @@ class ResourceViewSet(ChatMixin, ModelViewSet):
 
 
 class SkillCatalogView(APIView):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
 
     def get(self, request):
         return Response(SkillCatalogSerializer(SkillRegistry.all().values(), many=True).data)
@@ -116,7 +121,7 @@ class SkillCatalogView(APIView):
 
 class ChatSkillViewSet(ChatMixin, ModelViewSet):
     serializer_class = ChatSkillSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
     http_method_names = ["get", "post", "patch", "delete"]
     throttle_scope = "skill_validate"
 
@@ -170,7 +175,7 @@ class ChatBotApiView(RetrieveAPIView):
 
 
 class ChatBotBuildApiView(ChatMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanManageBots]
 
     def get(self, request, *args, **kwargs):
         try:
@@ -188,7 +193,7 @@ class ChatBotBuildApiView(ChatMixin, APIView):
 
 
 class ChatBotAnalytics(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, CanManageBots]
 
     def get(self, request, *args, **kwargs):
         workspace = request_workspace(request)
@@ -214,7 +219,7 @@ class ChatBotAnalytics(APIView):
 
 class WidgetPreferenceViewSet(ReadOnlyModelViewSet):
     serializer_class = WidgetPreferenceSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
     lookup_field = "identifier"
     lookup_url_kwarg = "identifier"
 
@@ -223,7 +228,7 @@ class WidgetPreferenceViewSet(ReadOnlyModelViewSet):
 
 
 class ChatPreferenceAPIView(ChatMixin, APIView):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanManageBots)
 
     def post(self, request, *args, **kwargs):
         chat = request.chat
@@ -240,7 +245,7 @@ class ChatPreferenceAPIView(ChatMixin, APIView):
 
 class MessagesViewSet(ListModelMixin, GenericViewSet):
     serializer_class = MessageListSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanChat)
     pagination_class = StandardResultsSetPagination
     filter_backends = (filters.DjangoFilterBackend,)
     filterset_class = MessageFilter
@@ -287,7 +292,7 @@ class MessagesViewSet(ListModelMixin, GenericViewSet):
 
 class HumanHandOffViewSet(ChatMixin, CreateModelMixin, GenericViewSet):
     serializer_class = HumanHandOffSerializer
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (IsAuthenticated, CanChat)
 
 
     def create(self, request, *args, **kwargs):

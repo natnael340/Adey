@@ -14,7 +14,7 @@ from adey_apps.rag.models import Chat, HumanHandOff, Message
 from adey_apps.rag.person_request import request_person
 from adey_apps.rag.views import ChatUpdateAPIView
 from adey_apps.rag.tests.conftest import CHAT_DATA
-from adey_apps.users.models import Plan, Subscription, Workspace
+from adey_apps.users.models import Plan, Subscription, Workspace, WorkspaceMember
 
 pytestmark = pytest.mark.django_db
 
@@ -416,7 +416,7 @@ def a(user, chat_factory):
 @pytest.fixture
 def b(a, user, chat_factory):
     workspace = Workspace.objects.create(name="B")
-    workspace.members.add(user)
+    WorkspaceMember.objects.create(workspace=workspace, user=user, is_admin=True, can_chat=True, can_manage_bots=True)
     return _bot_in(workspace, "Bot B", chat_factory, user)
 
 
