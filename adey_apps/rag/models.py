@@ -137,6 +137,12 @@ class Chat(BaseModel):
     def languages(self) -> list[str]:
         return list(dict.fromkeys([self.widget_language, *self.reply_languages]))
 
+    def greeting(self, language: str) -> str:
+        text = self.intro_text if language == self.widget_language else self.greetings.get(language, "")
+        if not text.strip() or text in STANDARD_GREETING.values():
+            return STANDARD_GREETING[language]
+        return text
+
     def session_language(self, session_id: str) -> str:
         """The last language that was clear in this conversation, or the default."""
         known = self.message_set.filter(session_id=session_id, language__in=self.languages)

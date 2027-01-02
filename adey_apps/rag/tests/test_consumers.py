@@ -3,7 +3,7 @@ from asgiref.sync import async_to_sync
 from channels.exceptions import DenyConnection
 from channels.layers import InMemoryChannelLayer
 
-from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED
+from adey_apps.rag.constants import PERSON_AWAY, PERSON_CONTACT_SAVED, STANDARD_GREETING
 from adey_apps.rag.consumers import ChatConsumer
 from adey_apps.rag.handoff import conversation_group
 from adey_apps.rag.models import HumanHandOff, Message
@@ -476,3 +476,17 @@ def test_detected_language_is_saved_on_the_question(consumer, chat, mocker, take
     consumer.connect()
     say(consumer, "ile trwa dostawa?")
     assert Message.objects.get(message="ile trwa dostawa?").language == "pl"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("query, language", [(b"lang=pl", "pl"), (b"", "en"), (b"lang=xx", "en")])
+def test_greets_in_the_widget_language_once(consumer, query, language):
+    consumer.scope["query_string"] = query
+    consumer.connect()
+    greeting = Message.objects.get()
+    assert (greeting.message, greeting.language) == (STANDARD_GREETING[language], language)
+    assert consumer.send_json.call_args.args[0]["message"] == STANDARD_GREETING[language]
+
+    consumer.scope["query_string"] = b"lang=am"
+    consumer.connect()
+    assert Message.objects.count() == 1

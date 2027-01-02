@@ -423,14 +423,23 @@ class ChatBotSerializer(serializers.Serializer):
     allowed_urls = serializers.ListField(read_only=True)
     unread_messages_count = serializers.SerializerMethodField(read_only=True)
     preference = WidgetPreferenceSerializer(source="widget_preference", read_only=True)
-    intro_text = serializers.CharField(read_only=True)
+    intro_text = serializers.SerializerMethodField(read_only=True)
     language = serializers.CharField(source="widget_language", read_only=True)
     position = serializers.CharField(source="widget_position", read_only=True)
+    languages = serializers.ListField(read_only=True)
+    greetings = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Chat
-        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position")
+        fields = ('messages', 'assistant_name', 'assistant_role', 'assistant_pic', "allowed_urls", "unread_messages_count", "preference", "intro_text", "language", "position", "languages", "greetings")
         read_only_fields = fields
+
+    def get_intro_text(self, obj):
+        return obj.greeting(obj.widget_language)
+
+    def get_greetings(self, obj):
+        # English too: the widget falls back to it when the site's language tag is unusable
+        return {language: obj.greeting(language) for language in {*obj.languages, "en"}}
 
     def get_messages(self, obj):
         messages = obj.message_set.filter(session_id=self.context["session_id"]).order_by("created")

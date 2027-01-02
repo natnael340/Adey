@@ -75,11 +75,15 @@ class ChatConsumer(JsonWebsocketConsumer):
 
             self.accept()
             if not initial_message_exists:
-                save_message(self.chat, self.session_id, chat.intro_text, MessageTypeChoices.AI)
+                language = query.get("lang")
+                if language not in Chat.WidgetLanguageChoices.values:
+                    language = chat.widget_language
+                greeting = chat.greeting(language)
+                save_message(self.chat, self.session_id, greeting, MessageTypeChoices.AI, language=language)
                 
                 self.send_json({
                     "message_type": MessageTypeChoices.AI,
-                    "message": chat.intro_text,
+                    "message": greeting,
                 })
         except Chat.DoesNotExist:
             raise DenyConnection("Chat with this identifier does not exist.")
