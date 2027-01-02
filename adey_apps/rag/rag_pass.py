@@ -98,7 +98,7 @@ class RagPass:
         chunks = hybrid_search(chat_id, query)
         if self.language != self.chat.widget_language:
             # the documents may be in the customer's language or in the default one
-            chunks = rrf_fuse(chunks, hybrid_search(chat_id, question))[:DENSE_TOP_K]
+            chunks = rrf_fuse(chunks, hybrid_search(chat_id, question, translated=query))[:DENSE_TOP_K]
         retrieved = len(chunks)
         if not chunks:
             return finish("refused: nothing retrieved")

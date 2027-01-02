@@ -136,7 +136,7 @@ def test_split_documents_splits_back_to_back_markdown_tables(db, resource_factor
 def test_index_chat_keeps_old_index_when_embedding_fails(pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory):
     resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"keep me", name="a.txt"))
     index_chat(chat)
-    mocker.patch.object(rag_db.get_chunk_store(), "add_documents", side_effect=RuntimeError("openai down"))
+    mocker.patch.object(rag_db.get_chunk_store(), "add_embeddings", side_effect=RuntimeError("openai down"))
     with pytest.raises(RuntimeError):
         index_chat(chat)
     docs = rag_db.get_chunk_store().similarity_search("x", k=10, filter={"chat_id": str(chat.identifier)})
@@ -305,3 +305,29 @@ def test_sensitive_title_words_do_not_warn_in_prose(db, resource_factory, text):
                                   "Open [internal - staff]secret[/internal - staff] today"])
 def test_labelled_closing_markers_still_hide_what_came_before(text):
     assert strip_internal(text) == " today"
+
+
+def test_amharic_passages_are_embedded_in_english_and_translated_once(
+    pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory
+):
+    translate = mocker.patch("adey_apps.rag.ingest.to_english", side_effect=lambda texts: ["Delivery is free"] * len(texts))
+    resource_factory(chat=chat, document_type="TXT", document=ContentFile("ማድረስ ነፃ ነው".encode(), name="a.txt"))
+    resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"Open 9-5", name="b.txt"))
+    index_chat(chat)
+    index_chat(chat)
+    assert [len(call.args[0]) for call in translate.call_args_list] == [1, 0]
+    [nearest] = rag_db.get_chunk_store().similarity_search(
+        "Delivery is free", k=1, filter={"chat_id": str(chat.identifier)}, hybrid_search_config=None
+    )
+    assert "ማድረስ ነፃ ነው" in nearest.page_content
+
+
+def test_index_chat_keeps_old_index_when_translation_fails(pg_vector_db, fake_rag_embeddings, mocker, chat, resource_factory):
+    resource_factory(chat=chat, document_type="TXT", document=ContentFile(b"keep me", name="a.txt"))
+    index_chat(chat)
+    resource_factory(chat=chat, document_type="TXT", document=ContentFile("ዋጋ".encode(), name="b.txt"))
+    mocker.patch("adey_apps.rag.ingest.to_english", side_effect=RuntimeError("openai down"))
+    with pytest.raises(RuntimeError):
+        index_chat(chat)
+    docs = rag_db.get_chunk_store().similarity_search("x", k=10, filter={"chat_id": str(chat.identifier)})
+    assert len(docs) == 1

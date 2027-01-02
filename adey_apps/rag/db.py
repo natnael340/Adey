@@ -9,6 +9,7 @@ from functools import lru_cache
 
 import sqlalchemy
 from django.conf import settings
+from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings as RagOpenAIEmbeddings
 from langchain_postgres import Column, PGEngine, PGVectorStore
@@ -177,6 +178,24 @@ def get_chunk_store() -> PGVectorStore:
         metadata_columns=["chat_id"],
         hybrid_search_config=chunk_search_config(),
     )
+
+
+def add_chunks(chunks: list[Document], ids: list[str]) -> None:
+    """Save passages, each embedded by its English translation when it has one."""
+    vectors = get_rag_embeddings().embed_documents([c.metadata.get("english", c.page_content) for c in chunks])
+    get_chunk_store().add_embeddings(
+        [c.page_content for c in chunks], vectors, metadatas=[c.metadata for c in chunks], ids=ids
+    )
+
+
+def stored_english(chat_id: str) -> dict[str, str]:
+    """English translations of a bot's passages, by passage."""
+    sql = sqlalchemy.text(
+        f"SELECT content, langchain_metadata->>'english' FROM {CHUNK_TABLE}"
+        " WHERE chat_id = :chat_id AND langchain_metadata->>'english' IS NOT NULL"
+    )
+    with get_vector_engine().connect() as connection:
+        return {content: english for content, english in connection.execute(sql, {"chat_id": chat_id})}
 
 
 def delete_chat_chunks(chat_id: str) -> None:

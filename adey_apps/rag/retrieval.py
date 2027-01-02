@@ -5,6 +5,7 @@ import sqlalchemy
 
 from adey_apps.rag.db import CHUNK_TABLE, get_chunk_store, get_vector_engine
 from adey_apps.rag.models import Resource
+from adey_apps.rag.translation import needs_english, question_in_english
 
 DENSE_TOP_K = 20
 MIN_SIMILARITY = 0.3
@@ -106,12 +107,14 @@ def rrf_fuse(*rankings: list[Chunk], k: int = 5) -> list[Chunk]:
     return [first_seen[i] for i in sorted(scores, key=scores.get, reverse=True)]
 
 
-def hybrid_search(chat_id: str, query: str, k: int = DENSE_TOP_K) -> list[Chunk]:
+def hybrid_search(chat_id: str, query: str, k: int = DENSE_TOP_K, translated: str = "") -> list[Chunk]:
+    """translated: the query in another language, if the caller has it, to search by meaning when query is Amharic."""
     versions = public_versions(chat_id)
     if not versions:
         return []
-    words = keyword_search(chat_id, query, k, versions)
-    rankings = [dense_search(chat_id, query, k, versions), words, code_search(chat_id, query, k, versions)]
-    if re.search("[\u1200-\u135a]", query):
-        rankings.append(words)  # words count twice in Amharic, where the embedding model is right half as often
-    return rrf_fuse(*rankings)[:k]
+    meaning = (translated or question_in_english(query)) if needs_english(query) else query
+    return rrf_fuse(
+        dense_search(chat_id, meaning, k, versions),
+        keyword_search(chat_id, query, k, versions),
+        code_search(chat_id, query, k, versions),
+    )[:k]

@@ -138,7 +138,8 @@ def test_keyword_search_matches_forms_spellings_and_typos(pg_vector_db, fake_rag
 @pytest.mark.parametrize("question", [
     "PA-4471", "price of pa4471", "PA 4471 please", "PA\u20114471", "ile kosztuje Pa_4471?", "የPA-4471ን ዋጋ",
 ])
-def test_a_code_finds_its_passage_first_and_not_its_neighbour(indexed, question):
+def test_a_code_finds_its_passage_first_and_not_its_neighbour(indexed, mocker, question):
+    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts: texts)
     chat, _ = indexed(
         "Code PA-4472 costs 10.", "Code PA-4471 costs 20.", "Code PA-4417 costs 30.", "Code PB-4471 costs 40.",
         "We sell 4471 kinds of cups.", "What is the price, please?",
@@ -173,11 +174,23 @@ def test_first_in_one_list_beats_far_down_in_both():
     assert {c.id for c in rrf_fuse(*lists)[:2]} == {"a", "k"}
 
 
-def test_words_count_more_than_meaning_in_amharic(db, chat, resource_factory, mocker):
+@pytest.mark.parametrize("question, translated, dense_query", [
+    ("price of a mug", "", "price of a mug"),
+    ("ile kosztuje kubek", "price of a mug", "ile kosztuje kubek"),
+    ("የኩባያ ዋጋ", "", "English: የኩባያ ዋጋ"),
+    ("የኩባያ ዋጋ", "price of a mug", "price of a mug"),
+])
+def test_amharic_questions_are_searched_by_meaning_in_english(
+    db, chat, resource_factory, mocker, question, translated, dense_query
+):
     resource_factory(chat=chat)
-    lists = {name: [Chunk(id=name, text=name, metadata={})] for name in ("dense_search", "keyword_search")}
-    for name, chunks in lists.items():
-        mocker.patch(f"adey_apps.rag.retrieval.{name}", return_value=chunks)
-    mocker.patch("adey_apps.rag.retrieval.code_search", return_value=[])
-    assert [c.id for c in hybrid_search(str(chat.identifier), "ዋጋ")] == ["keyword_search", "dense_search"]
-    assert [c.id for c in hybrid_search(str(chat.identifier), "price")] == ["dense_search", "keyword_search"]
+    mocker.patch("adey_apps.rag.translation.to_english", side_effect=lambda texts: [f"English: {t}" for t in texts])
+    searches = [mocker.patch(f"adey_apps.rag.retrieval.{n}_search", return_value=[]) for n in ("dense", "keyword", "code")]
+    hybrid_search(str(chat.identifier), question, translated=translated)
+    assert [s.call_args.args[1] for s in searches] == [dense_query, question, question]
+
+
+def test_a_failed_translation_still_searches(pg_vector_db, fake_rag_embeddings, indexed, mocker):
+    chat, _ = indexed("Mug KB-204.")
+    mocker.patch("adey_apps.rag.translation.to_english", side_effect=RuntimeError("openai down"))
+    assert found(chat, "የKB-204 ዋጋ") == {"Mug KB-204."}

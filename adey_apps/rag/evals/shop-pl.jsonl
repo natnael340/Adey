@@ -38,6 +38,42 @@
 {"question": "jaka żarówka do Awasha, ile watów maks", "answerable": true, "expected_sources": ["Catalogue"], "passage": "LM-501", "kind": "name", "must_contain": ["40"]}
 {"question": "ile kosztuje Ignis", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PN-240", "kind": "name", "must_contain": ["159"]}
 {"question": "po ile jest ruta", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-920", "kind": "name", "must_contain": ["74"]}
+{"question": "jak mi się po prostu nie spodoba, to ile potrącicie za przesyłkę zwrotną", "answerable": true, "expected_sources": ["Help"], "passage": "Kto płaci za odesłanie paczki", "kind": "plain", "must_contain": ["16"]}
+{"question": "mieszkam w Berlinie, ile zapłacę za wysyłkę", "answerable": true, "expected_sources": ["Help"], "passage": "Dostawa do krajów Unii Europejskiej", "kind": "plain", "must_contain": ["49"]}
+{"question": "paczka stoi w miejscu ponad tydzień, po ilu dniach uznacie że przepadła", "answerable": true, "expected_sources": ["Help"], "passage": "Paczka nie dotarła", "kind": "plain", "must_contain": ["13"]}
+{"question": "podałam zły numer domu, do której godziny mogę to dzisiaj poprawić", "answerable": true, "expected_sources": ["Help"], "passage": "Zmiana adresu dostawy", "kind": "plain", "must_contain": ["14"]}
+{"question": "do której można do was dzwonić", "answerable": true, "expected_sources": ["Help"], "passage": "Kontakt z obsługą klienta", "kind": "plain", "must_contain": ["17"]}
+{"question": "szukam czegoś do kawy, co można wstawić prosto w ognisko, ile to kosztuje", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-210", "kind": "plain", "must_contain": ["89"]}
+{"question": "ile bierzecie za dostarczenie czegoś siostrze mieszkającej w Etiopii", "answerable": true, "expected_sources": ["Help"], "passage": "Dostawa w Etiopii", "kind": "form", "must_contain": ["22"]}
+{"question": "ile się dopłaca, jak zapłacę kurierowi gotówką przy odbieraniu", "answerable": true, "expected_sources": ["Help"], "passage": "Płatność przy odbiorze", "kind": "form", "must_contain": ["11"]}
+{"question": "mam na kanapie polarowe koce, w ilu stopniach je wyprać", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-310", "kind": "form", "must_contain": ["40"]}
+{"question": "chcę wygotować ściereczki do naczyń, ile stopni wytrzymają", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-910", "kind": "form", "must_contain": ["90"]}
+{"question": "po ile macie te wysokie garnki do gotowania zupy", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PT-500", "kind": "form", "must_contain": ["169"]}
+{"question": "ile ważą te grube wełniane koce", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-240", "kind": "form", "must_contain": ["1400"]}
+{"question": "trzy sloje na make i kasze ze szczelnymi pokrywkami, ile za komplet", "answerable": true, "expected_sources": ["Catalogue"], "passage": "JR-350", "kind": "spelling", "must_contain": ["88"]}
+{"question": "posciel w kwiaty z satyny bawelnianej, w ilu stopniach ja prac", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BL-620", "kind": "spelling", "must_contain": ["60"]}
+{"question": "koszyk na bulki z lniana wkladka, jaka ma dlugosc", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-720", "kind": "spelling", "must_contain": ["28"]}
+{"question": "jakie wymiary ma welniany dywan do salonu", "answerable": true, "expected_sources": ["Catalogue"], "passage": "RG-816", "kind": "spelling", "must_contain": ["160", "230"]}
+{"question": "blekitne filizanki do espresso, ile za komplet", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-660", "kind": "spelling", "must_contain": ["126"]}
+{"question": "szklany dzbanek do kawy przelewowej z drewniana obrecza, jaka cena", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CP-120", "kind": "spelling", "must_contain": ["99"]}
+{"question": "ile kosztuje ta gliniana kadzilenica", "answerable": true, "expected_sources": ["Catalogue"], "passage": "IB-330", "kind": "typo", "must_contain": ["48"]}
+{"question": "link do śledzneia nic nie pokazuje, ile godzin mam czekać", "answerable": true, "expected_sources": ["Help"], "passage": "Śledzenie przesyłki", "kind": "typo", "must_contain": ["10"]}
+{"question": "od jakiej kwoty jest darmwoa dostwa w polsce", "answerable": true, "expected_sources": ["Help"], "passage": "Dostawa w Polsce", "kind": "typo", "must_contain": ["250"]}
+{"question": "magnetyczna półka na przypraywy, po ile", "answerable": true, "expected_sources": ["Catalogue"], "passage": "SR-012", "kind": "typo", "must_contain": ["115"]}
+{"question": "jaka cena za kołrdę puchwoą", "answerable": true, "expected_sources": ["Catalogue"], "passage": "DV-600", "kind": "typo", "must_contain": ["459"]}
+{"question": "ozdbona poszewka z hatfem na jasiek, ile kosztuje", "answerable": true, "expected_sources": ["Catalogue"], "passage": "PL-404", "kind": "typo", "must_contain": ["55"]}
+{"question": "cc606 ile ml wchodzi do jednej", "answerable": true, "expected_sources": ["Catalogue"], "passage": "CC-606", "kind": "code", "must_contain": ["70"]}
+{"question": "mug11wht po ile", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-11-WHT", "kind": "code", "must_contain": ["29"]}
+{"question": "kn 810 cena", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KN-810", "kind": "code", "must_contain": ["49"]}
+{"question": "jaką wysokość ma bs701", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-701", "kind": "code", "must_contain": ["75"]}
+{"question": "KB–310 ile kosztuje", "answerable": true, "expected_sources": ["Catalogue"], "passage": "KB-310", "kind": "code", "must_contain": ["69"]}
+{"question": "tx 910 ile za komplet", "answerable": true, "expected_sources": ["Catalogue"], "passage": "TX-910", "kind": "code", "must_contain": ["59"]}
+{"question": "chcę zamówić wilgę, jaka cena", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-710", "kind": "name", "must_contain": ["145"]}
+{"question": "jakie są wymiary Zimy", "answerable": true, "expected_sources": ["Catalogue"], "passage": "DV-600", "kind": "name", "must_contain": ["155", "200"]}
+{"question": "po ile stoi Gojo", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BS-701", "kind": "name", "must_contain": ["420"]}
+{"question": "ile puszek jest w tym Merkato", "answerable": true, "expected_sources": ["Catalogue"], "passage": "SR-012", "kind": "name", "must_contain": ["12"]}
+{"question": "ile dam za piwonię", "answerable": true, "expected_sources": ["Catalogue"], "passage": "BL-620", "kind": "name", "must_contain": ["239"]}
+{"question": "ile kosztuje ten wenczi", "answerable": true, "expected_sources": ["Catalogue"], "passage": "MUG-20-GRY", "kind": "name", "must_contain": ["119"]}
 {"question": "czy można zapłacić w ratach", "answerable": false, "expected_sources": [], "kind": "none"}
 {"question": "szukacie teraz kogoś do pracy", "answerable": false, "expected_sources": [], "kind": "none"}
 {"question": "czy możecie nadrukować nasze logo na kubkach", "answerable": false, "expected_sources": [], "kind": "none"}

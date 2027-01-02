@@ -108,6 +108,7 @@ def test_searches_in_both_languages_and_answers_in_the_customers(db, chat, mocke
     result = RagPass(chat, llm=llm, language="pl").run("ile trwa dostawa?", "s", [])
     assert result.answer == "3 dni."
     assert [c.args[1] for c in search.call_args_list] == ["delivery time", "ile trwa dostawa?"]
+    assert search.call_args.kwargs == {"translated": "delivery time"}
     assert "in English" in llm.calls[0][0].content
     assert "Reply in Polish" in llm.calls[2][0].content
 
